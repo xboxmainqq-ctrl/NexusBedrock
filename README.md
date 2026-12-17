@@ -1,18 +1,37 @@
 # NEXUS BEDROCK
 
-Android companion app and Minecraft Bedrock add-on project.
+An Android companion app for Minecraft Bedrock, built with Kotlin and Jetpack Compose.
 
-## Status
+## Current status
 
-Early development. The Android app currently contains a Jetpack Compose UI prototype. Live integration with Minecraft Bedrock is not implemented yet.
+The repository now contains the first Android application scaffold and a working-in-progress UI prototype. It is **not yet a launcher**, does not install or start Minecraft, and does not currently synchronize live game state.
 
-## Project goals
+### Included in this commit series
 
-- Android companion app built with Kotlin and Jetpack Compose
-- HUD and crosshair customization previews
-- World markers and add-on management
-- A Bedrock behavior pack, with compatibility documented against supported Script API versions
+- Android Gradle project configuration (AGP 8.7.3, Kotlin 2.0.21, Compose)
+- Dark NEXUS interface with Home, Modules, HUD, Worlds, and Settings sections
+- Interactive module toggles and HUD preview controls
+- Project roadmap and integration constraints
 
-## Important limitations
+## Open in Android Studio
 
-The app cannot directly read Minecraft's process memory or inject an arbitrary in-game overlay. Any app-to-world data exchange must use supported Android and Bedrock mechanisms and will be implemented only after compatibility is verified.
+1. Open this repository as an existing Gradle project.
+2. Use JDK 17.
+3. Allow Android Studio to sync the Gradle project.
+4. Run the `:app` configuration on an Android 8.0+ device or emulator.
+
+The Gradle wrapper is not included yet; use an installed Gradle distribution or generate the wrapper from Android Studio/Gradle before command-line builds.
+
+## Planned work
+
+See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Minecraft Bedrock integration
+
+The Android app cannot freely inspect Minecraft's process memory or inject an arbitrary in-game HUD. Bedrock scripting runs in a sandbox, so the exact supported APIs and Android file-handoff workflow must be validated before promising live synchronization.
+
+The Behavior Pack is not included yet. It will be added after its manifest and Script API dependency are checked against a specific Bedrock release.
+
+## License
+
+No license has been selected yet. All rights reserved by the repository owner unless a license is added.
