@@ -1,6 +1,12 @@
 package com.nexus.bedrock
 
 import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
@@ -73,7 +79,7 @@ private fun NexusApp() {
                     "Modules" -> ModulesScreen(prefs)
                     "HUD" -> HudScreen(prefs)
                     "Crosshair" -> CrosshairScreen(prefs)
-                    "Worlds" -> WorldsScreen()
+                    "Worlds" -> WorldsScreen(prefs)
                     else -> SettingsScreen(prefs)
                 }
             }
@@ -250,12 +256,100 @@ private fun CrosshairPreview(style: String, size: Float, thickness: Float, color
 }
 
 @Composable
-private fun WorldsScreen() {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun WorldsScreen(prefs: android.content.SharedPreferences) {
+    val context = LocalContext.current
+    var markerName by remember { mutableStateOf("") }
+    var x by remember { mutableStateOf("") }
+    var y by remember { mutableStateOf("") }
+    var z by remember { mutableStateOf("") }
+    var dimension by remember { mutableStateOf("Overworld") }
+    var markers by remember { mutableStateOf(loadMarkers(prefs)) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle("WORLD TOOLKIT")
-        InfoCard("Saved markers", "No markers yet", "World marker import/export will be added after the Bedrock add-on format is validated.")
-        InfoCard("Add-on manager", "Coming next", "Manage locally stored .mcpack files in a future version.")
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("NEW MARKER", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                OutlinedTextField(value = markerName, onValueChange = { markerName = it.take(28) }, label = { Text("Marker name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = x, onValueChange = { x = it.filter { c -> c == '-' || c.isDigit() }.take(8) }, label = { Text("X") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = y, onValueChange = { y = it.filter { c -> c == '-' || c.isDigit() }.take(8) }, label = { Text("Y") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = z, onValueChange = { z = it.filter { c -> c == '-' || c.isDigit() }.take(8) }, label = { Text("Z") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Overworld", "Nether", "End").forEach { option ->
+                        val selected = dimension == option
+                        Surface(color = if (selected) Violet.copy(alpha = 0.2f) else Night, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f).clickable { dimension = option }) {
+                            Text(option, Modifier.padding(vertical = 9.dp), color = if (selected) Violet else Muted, fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        val px = x.toIntOrNull()
+                        val py = y.toIntOrNull()
+                        val pz = z.toIntOrNull()
+                        if (markerName.isBlank() || px == null || py == null || pz == null) {
+                            Toast.makeText(context, "Enter a name and valid coordinates", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val next = markers + WorldMarker(markerName.trim(), px, py, pz, dimension)
+                            markers = next
+                            saveMarkers(prefs, next)
+                            markerName = ""; x = ""; y = ""; z = ""
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Violet)
+                ) { Text("Save marker", color = Night, fontWeight = FontWeight.Bold) }
+            }
+        }
+        SectionTitle("SAVED MARKERS  •  " + markers.size)
+        if (markers.isEmpty()) {
+            InfoCard("No saved markers", "Your list is empty", "Add coordinates above. Markers are stored locally on this device.")
+        } else {
+            markers.forEachIndexed { index, marker ->
+                Surface(color = Panel, shape = RoundedCornerShape(15.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(marker.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(marker.dimension + "  •  " + marker.x + ", " + marker.y + ", " + marker.z, color = Muted, fontSize = 11.sp)
+                            }
+                            TextButton(onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText(marker.name, "${marker.x}, ${marker.y}, ${marker.z}"))
+                                Toast.makeText(context, "Coordinates copied", Toast.LENGTH_SHORT).show()
+                            }) { Text("COPY", color = Violet, fontSize = 10.sp) }
+                            TextButton(onClick = {
+                                markers = markers.filterIndexed { i, _ -> i != index }
+                                saveMarkers(prefs, markers)
+                            }) { Text("DELETE", color = Color(0xFFFF7B88), fontSize = 10.sp) }
+                        }
+                    }
+                }
+            }
+        }
+        InfoCard("Add-on manager", "Coming next", "Import and manage .mcpack files after validating Android's document handoff.")
     }
+}
+
+private data class WorldMarker(val name: String, val x: Int, val y: Int, val z: Int, val dimension: String)
+
+private fun loadMarkers(prefs: android.content.SharedPreferences): List<WorldMarker> {
+    return try {
+        val array = JSONArray(prefs.getString("world_markers", "[]"))
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            WorldMarker(item.optString("name"), item.optInt("x"), item.optInt("y"), item.optInt("z"), item.optString("dimension", "Overworld"))
+        }
+    } catch (_: Exception) { emptyList() }
+}
+
+private fun saveMarkers(prefs: android.content.SharedPreferences, markers: List<WorldMarker>) {
+    val array = JSONArray()
+    markers.forEach { marker ->
+        array.put(JSONObject().put("name", marker.name).put("x", marker.x).put("y", marker.y).put("z", marker.z).put("dimension", marker.dimension))
+    }
+    prefs.edit().putString("world_markers", array.toString()).apply()
 }
 
 @Composable
