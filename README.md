@@ -10,7 +10,9 @@ The repository now contains the first Android application scaffold and a working
 
 - Android Gradle project configuration (AGP 8.7.3, Kotlin 2.0.21, Compose)
 - Dark NEXUS interface with Home, Modules, HUD, Worlds, and Settings sections
-- Interactive module toggles and HUD preview controls
+- Interactive module toggles with local persistence
+- HUD preview controls with saved scale and opacity
+- Crosshair Studio with four styles, color presets, size and thickness controls
 - Project roadmap and integration constraints
 
 ## Open in Android Studio
