@@ -3,7 +3,8 @@
 ## Phase 1: Android companion foundation
 - [x] Kotlin + Jetpack Compose project scaffold
 - [x] Main navigation and feature preview screens
-- [ ] Persistent settings and profiles
+- [x] Persistent local settings for modules and HUD
+- [x] Crosshair Studio with editable preview
 - [ ] Export/import of app configuration
 
 ## Phase 2: Bedrock add-on
