@@ -5,6 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.activity.ComponentActivity
@@ -180,6 +183,7 @@ private fun HudScreen(prefs: android.content.SharedPreferences) {
 
 @Composable
 private fun CrosshairScreen(prefs: android.content.SharedPreferences) {
+    val context = LocalContext.current
     val styles = listOf("Classic", "Dot", "Circle", "Cross")
     var style by remember { mutableStateOf(prefs.getString("crosshair_style", "Classic") ?: "Classic") }
     var size by remember { mutableFloatStateOf(prefs.getFloat("crosshair_size", 22f)) }
@@ -228,7 +232,34 @@ private fun CrosshairScreen(prefs: android.content.SharedPreferences) {
                 }
             }
         }
-        item { Text("Crosshair settings are stored on this device. Export to Minecraft is not implemented yet.", color = Muted, fontSize = 11.sp) }
+        item {
+            Surface(color = Panel, shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("IN-GAME OVERLAY", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Show this reticle above Minecraft using Android's display-over-other-apps permission. It is a screen overlay, not a change to Minecraft files.", color = Muted, fontSize = 11.sp)
+                    Button(
+                        onClick = {
+                            if (Settings.canDrawOverlays(context)) {
+                                context.startService(Intent(context, CrosshairOverlayService::class.java))
+                                Toast.makeText(context, "Crosshair overlay started", Toast.LENGTH_SHORT).show()
+                            } else {
+                                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Violet)
+                    ) { Text("Show over Minecraft", color = Night, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = {
+                            context.stopService(Intent(context, CrosshairOverlayService::class.java))
+                            Toast.makeText(context, "Crosshair overlay stopped", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Stop overlay", color = Violet) }
+                }
+            }
+        }
+        item { Text("The overlay may be hidden by Android or Minecraft on some devices. Grant permission, start it here, then switch to Minecraft to test.", color = Muted, fontSize = 11.sp) }
     }
 }
 
