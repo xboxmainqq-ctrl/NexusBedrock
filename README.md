@@ -13,6 +13,8 @@ The repository now contains the first Android application scaffold and a working
 - Interactive module toggles with local persistence
 - HUD preview controls with saved scale and opacity
 - Crosshair Studio with four styles, color presets, size and thickness controls
+- Local world marker list with create, copy coordinates and delete actions
+- Crosshair Studio with four styles, color presets, size and thickness controls
 - Project roadmap and integration constraints
 
 ## Open in Android Studio
