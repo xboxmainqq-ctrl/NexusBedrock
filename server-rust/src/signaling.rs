@@ -342,23 +342,32 @@ async fn write_response(
 mod tests {
     use super::*;
 
-    #[test]
-    fn rejects_invalid_and_oversized_content_lengths() {
-        let parse = |headers: &str| {
-            let mut input = headers.as_bytes().to_vec();
-            input.extend_from_slice(b"\r\n\r\n");
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let address = listener.local_addr().unwrap();
-            let server = std::thread::spawn(move || {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut bytes = vec![0; input.len()];
-                use std::io::Read;
-                stream.read_exact(&mut bytes).unwrap();
-                let _ = bytes;
-            });
-            let _ = (address, server);
-        };
-        parse("POST /v1/join/id HTTP/1.1\r\nContent-Length: nope");
+    #[tokio::test]
+    async fn rejects_invalid_content_length() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_request(&mut stream).await
+        });
+        let mut client = TcpStream::connect(address).await.unwrap();
+        client.write_all(b"POST /v1/join/id HTTP/1.1\\r\\nContent-Length: nope\\r\\n\\r\\n").await.unwrap();
+        assert!(server.await.unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn reads_bounded_sdp_request_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_request(&mut stream).await.unwrap()
+        });
+        let mut client = TcpStream::connect(address).await.unwrap();
+        client.write_all(b"POST /v1/join/id HTTP/1.1\\r\\nContent-Type: application/sdp\\r\\nContent-Length: 4\\r\\n\\r\\noffer").await.unwrap();
+        let request = server.await.unwrap();
+        assert_eq!(request.body, b"offer");
+        assert_eq!(request.target, "/v1/join/id");
     }
 
     #[test]
