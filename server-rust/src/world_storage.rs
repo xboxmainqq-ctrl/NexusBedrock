@@ -50,7 +50,10 @@ impl std::fmt::Display for WorldStorageError {
                 write!(formatter, "sub-chunk section {section_y} is outside the dimension")
             }
             Self::InvalidBiomeSectionCount { expected, actual } => {
-                write!(formatter, "expected {expected} biome sections, got {actual}")
+                write!(
+                    formatter,
+                    "expected {expected} biome sections, got {actual}"
+                )
             }
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
             Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
@@ -348,8 +351,15 @@ where
     }
 
     let finalization = serialize_finalization_state(snapshot.header.state)?;
-    let (version_key, legacy_version_key, state_key, data_2d_key, data_3d_key, block_entities_key, legacy_entities_key) =
-        if dimension_id == 0 {
+    let (
+        version_key,
+        legacy_version_key,
+        state_key,
+        data_2d_key,
+        data_3d_key,
+        block_entities_key,
+        legacy_entities_key,
+    ) = if dimension_id == 0 {
             (
                 chunk_key(chunk_x, chunk_z, BedrockKeyType::Version).to_vec(),
                 chunk_key(chunk_x, chunk_z, BedrockKeyType::VersionOld).to_vec(),
@@ -491,7 +501,10 @@ where
         Bytes::from(legacy_version_key),
         Bytes::from_static(&[CURRENT_LEVEL_LEGACY_CHUNK_VERSION]),
     );
-    batch.put(Bytes::from(state_key), Bytes::copy_from_slice(&finalization));
+    batch.put(
+        Bytes::from(state_key),
+        Bytes::copy_from_slice(&finalization),
+    );
     batch.put(
         Bytes::from_static(FINALIZATION_STATE_ENCODING_KEY),
         Bytes::from_static(FINALIZATION_STATE_ENCODING_BEDROCK),
@@ -1553,5 +1566,4 @@ mod tests {
         ));
         assert_eq!(load_chunk_column_header(&database, 1, 2, 0).unwrap(), None);
     }
-
 }
