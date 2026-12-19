@@ -29,7 +29,7 @@ impl std::fmt::Display for FrameError {
             Self::MessageTooLarge => write!(f, "reassembled NetherNet message is too large"),
             Self::InvalidFrameLimit => write!(
                 f,
-                "maximum data-channel frame size must be at least one byte"
+                "maximum data-channel frame size is too small"
             ),
             Self::TooManyFragments => write!(f, "reliable message needs more than 256 fragments"),
         }
@@ -107,7 +107,6 @@ impl ReliableReassembler {
         self.expected_header.is_some()
     }
 }
-
 
 /// Split an application message into reliable NetherNet frames.
 ///
