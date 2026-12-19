@@ -116,6 +116,14 @@ pub fn decode_batch(input: &[u8]) -> Result<Vec<u8>, CompressionError> {
             Ok(output)
         }
         ALGORITHM_SNAPPY => {
+            // Snappy stores the decompressed size in its block header.
+            // Check it before decompress_vec, which allocates that size.
+            let advertised = snap::raw::decompress_len(payload)
+                .map_err(|_| CompressionError::InvalidCompressedData)?;
+            if advertised > MAX_BATCH_SIZE {
+                return Err(CompressionError::PayloadTooLarge);
+            }
+
             let output = snap::raw::Decoder::new()
                 .decompress_vec(payload)
                 .map_err(|_| CompressionError::InvalidCompressedData)?;
