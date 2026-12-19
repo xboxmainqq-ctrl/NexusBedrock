@@ -66,7 +66,7 @@ pub fn parse_connection_request(input: &[u8]) -> Result<LoginConnectionRequest, 
     let mut certificate_chain = Vec::with_capacity(chain_value.len());
     for token in chain_value {
         let token = token.as_str().ok_or(LoginRequestError::InvalidChainToken)?;
-        if token.is_empty() || token.len() > MAX_JWT_BYTES
+        if token.len() > MAX_JWT_BYTES
             || token.bytes().any(|b| b.is_ascii_whitespace()) {
             return Err(LoginRequestError::InvalidChainToken);
         }
