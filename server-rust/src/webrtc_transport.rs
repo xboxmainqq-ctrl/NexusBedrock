@@ -187,12 +187,9 @@ pub async fn create_authenticated_answer(
     let gathering_finished = gathering_complete.notified();
     tokio::pin!(gathering_finished);
     peer.set_local_description(answer).await?;
-    tokio::time::timeout(
-        std::time::Duration::from_secs(20),
-        gathering_finished,
-    )
-    .await
-    .map_err(|_| "ICE gathering timed out")?;
+    tokio::time::timeout(std::time::Duration::from_secs(20), gathering_finished)
+        .await
+        .map_err(|_| "ICE gathering timed out")?;
 
     let local_answer = peer
         .local_description()
