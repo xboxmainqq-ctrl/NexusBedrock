@@ -642,13 +642,8 @@ mod tests {
             },
         ];
 
-        let result = prepare_chunk_entities(
-            Some(records),
-            &[],
-            |id| id == "Pig",
-            |_| None,
-            |_| None,
-        );
+        let result =
+            prepare_chunk_entities(Some(records), &[], |id| id == "Pig", |_| None, |_| None);
         assert_eq!(result.loadable_entities.len(), 1);
         let NbtValue::Compound(fields) = &result.loadable_entities[0] else {
             panic!("compound expected");
