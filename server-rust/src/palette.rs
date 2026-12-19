@@ -581,6 +581,62 @@ mod tests {
     }
 
     #[test]
+    fn disk_palette_loading_applies_bedrock_1_26_60_state_updater() {
+        let mut storage = PalettedStorage::new(0);
+        storage.set(15, 17).unwrap();
+        let encoded = encode_disk_storage(&storage, |runtime_id| {
+            let name = if runtime_id == 17 {
+                "minecraft:fire"
+            } else {
+                "minecraft:air"
+            };
+            Some(NbtValue::Compound(vec![
+                ("name".into(), NbtValue::String(name.into())),
+                ("states".into(), NbtValue::Compound(Vec::new())),
+                ("version".into(), NbtValue::Int(18168865)),
+            ]))
+        })
+        .unwrap();
+
+        let (decoded, consumed) = decode_disk_storage(&encoded, |state| {
+            let NbtValue::Compound(root) = state else {
+                return None;
+            };
+            let name = root.iter().find_map(|(key, value)| {
+                if key == "name" {
+                    if let NbtValue::String(name) = value {
+                        return Some(name.as_str());
+                    }
+                }
+                None
+            })?;
+            if name == "minecraft:fire" {
+                let states = root.iter().find_map(|(key, value)| {
+                    if key == "states" {
+                        if let NbtValue::Compound(states) = value {
+                            return Some(states);
+                        }
+                    }
+                    None
+                })?;
+                assert!(states.iter().any(|(key, value)| {
+                    key == "minecraft:connection_up" && *value == NbtValue::Byte(0)
+                }));
+                assert!(states.iter().any(|(key, value)| {
+                    key == "minecraft:connection_west" && *value == NbtValue::Byte(0)
+                }));
+                Some(17)
+            } else {
+                Some(0)
+            }
+        })
+        .unwrap();
+
+        assert_eq!(consumed, encoded.len());
+        assert_eq!(decoded.get(15).unwrap(), 17);
+    }
+
+    #[test]
     fn disk_storage_rejects_runtime_header_and_invalid_indices() {
         assert_eq!(
             decode_disk_storage(&[1], |_| Some(0)).unwrap_err(),
