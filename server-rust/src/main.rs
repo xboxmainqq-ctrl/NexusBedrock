@@ -4,8 +4,8 @@ mod codec;
 mod compression;
 mod nethernet;
 mod network_settings;
-mod server;
 mod sdp;
+mod server;
 mod status;
 mod webrtc_transport;
 
