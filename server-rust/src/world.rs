@@ -109,14 +109,16 @@ impl World {
         }
 
         let mut chunks = self.chunks.write().map_err(|_| WorldError::PoisonedLock)?;
-        Ok(Arc::clone(chunks.entry((chunk_x, chunk_z)).or_insert_with(|| {
-            Arc::new(RwLock::new(Chunk::new(
-                chunk_x,
-                chunk_z,
-                self.config.min_y,
-                self.config.max_y,
-            )))
-        })))
+        Ok(Arc::clone(chunks.entry((chunk_x, chunk_z)).or_insert_with(
+            || {
+                Arc::new(RwLock::new(Chunk::new(
+                    chunk_x,
+                    chunk_z,
+                    self.config.min_y,
+                    self.config.max_y,
+                )))
+            },
+        )))
     }
 
     pub fn chunk_count(&self) -> Result<usize, WorldError> {
@@ -127,13 +129,7 @@ impl World {
             .len())
     }
 
-    pub fn get_block(
-        &self,
-        x: i32,
-        y: i32,
-        z: i32,
-        layer: u8,
-    ) -> Result<BlockState, WorldError> {
+    pub fn get_block(&self, x: i32, y: i32, z: i32, layer: u8) -> Result<BlockState, WorldError> {
         if !(self.config.min_y..self.config.max_y).contains(&y) || layer > 1 {
             return Ok(BlockState::default());
         }
@@ -167,10 +163,8 @@ impl World {
             return Ok(false);
         }
 
-        let chunk = self.get_or_create_chunk(
-            x.div_euclid(CHUNK_WIDTH),
-            z.div_euclid(CHUNK_WIDTH),
-        )?;
+        let chunk =
+            self.get_or_create_chunk(x.div_euclid(CHUNK_WIDTH), z.div_euclid(CHUNK_WIDTH))?;
         let pos = LocalBlockPos {
             x: x.rem_euclid(CHUNK_WIDTH) as u8,
             y,
@@ -257,7 +251,10 @@ mod tests {
             runtime_id: 7,
             data: 2,
         };
-        assert_eq!(world.get_block(-1, 64, -17, 0).unwrap(), BlockState::default());
+        assert_eq!(
+            world.get_block(-1, 64, -17, 0).unwrap(),
+            BlockState::default()
+        );
         assert_eq!(world.chunk_count().unwrap(), 0);
         assert!(world.set_block(-1, 64, -17, 0, state).unwrap());
         assert_eq!(world.get_block(-1, 64, -17, 0).unwrap(), state);
