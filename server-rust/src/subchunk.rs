@@ -1,0 +1,134 @@
+//! Bedrock LevelDB sub-chunk value codec (format version 9).
+//!
+//! Version 9 stores a layer count, signed section-Y byte, then one persistent
+//! palette storage per layer. Runtime IDs are resolved to vanilla NBT states
+//! by the caller; runtime IDs are never written to disk.
+
+use crate::nbt::NbtValue;
+use crate::palette::{encode_disk_storage, PalettedStorage, PaletteSerializationError};
+
+pub const CURRENT_SUBCHUNK_VERSION: u8 = 9;
+pub const MAX_SUBCHUNK_LAYERS: usize = 2;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubChunkError {
+    InvalidLayerCount,
+    InvalidVersion(u8),
+    Truncated,
+    Palette(PaletteSerializationError),
+}
+
+impl std::fmt::Display for SubChunkError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidLayerCount => formatter.write_str("sub-chunk must contain one or two layers"),
+            Self::InvalidVersion(version) => write!(formatter, "unsupported sub-chunk version {version}"),
+            Self::Truncated => formatter.write_str("sub-chunk value is truncated"),
+            Self::Palette(error) => write!(formatter, "palette serialization failed: {error:?}"),
+        }
+    }
+}
+
+impl std::error::Error for SubChunkError {}
+
+/// Encodes one current-format Bedrock sub-chunk value.
+///
+/// state_for_runtime must return the vanilla state NBT compound for each runtime ID.
+pub fn encode_subchunk_v9<F>(
+    section_y: i8,
+    layers: &[PalettedStorage],
+    mut state_for_runtime: F,
+) -> Result<Vec<u8>, SubChunkError>
+where
+    F: FnMut(usize, u32) -> Option<NbtValue>,
+{
+    if layers.is_empty() || layers.len() > MAX_SUBCHUNK_LAYERS {
+        return Err(SubChunkError::InvalidLayerCount);
+    }
+
+    let mut output = Vec::new();
+    output.push(CURRENT_SUBCHUNK_VERSION);
+    output.push(layers.len() as u8);
+    output.push(section_y as u8);
+
+    for (layer_index, storage) in layers.iter().enumerate() {
+        let encoded = encode_disk_storage(storage, |runtime_id| {
+            state_for_runtime(layer_index, runtime_id)
+        })
+        .map_err(SubChunkError::Palette)?;
+        output.extend_from_slice(&encoded);
+    }
+
+    Ok(output)
+}
+
+/// Validates the version-9 envelope and returns its layer count and section Y.
+pub fn decode_subchunk_v9_header(bytes: &[u8]) -> Result<(usize, i8), SubChunkError> {
+    if bytes.len() < 3 {
+        return Err(SubChunkError::Truncated);
+    }
+    if bytes[0] != CURRENT_SUBCHUNK_VERSION {
+        return Err(SubChunkError::InvalidVersion(bytes[0]));
+    }
+    let layer_count = usize::from(bytes[1]);
+    if layer_count == 0 || layer_count > MAX_SUBCHUNK_LAYERS {
+        return Err(SubChunkError::InvalidLayerCount);
+    }
+    Ok((layer_count, bytes[2] as i8))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nbt::NbtValue;
+
+    fn state(runtime_id: u32) -> Option<NbtValue> {
+        Some(NbtValue::Compound(vec![
+            (
+                "name".into(),
+                NbtValue::String(if runtime_id == 0 {
+                    "minecraft:air"
+                } else {
+                    "minecraft:stone"
+                }
+                .into()),
+            ),
+            ("states".into(), NbtValue::Compound(vec![])),
+            ("version".into(), NbtValue::Int(18168865)),
+        ]))
+    }
+
+    #[test]
+    fn encodes_v9_header_and_layer_payload() {
+        let mut layer = PalettedStorage::new(0);
+        layer.set(17, 1).unwrap();
+        let encoded = encode_subchunk_v9(-4, &[layer], |_, id| state(id)).unwrap();
+        assert_eq!(&encoded[..3], &[9, 1, 0xfc]);
+        assert_eq!(decode_subchunk_v9_header(&encoded).unwrap(), (1, -4));
+        assert_eq!(encoded[3], 2);
+    }
+
+    #[test]
+    fn supports_two_layers_and_signed_section_y() {
+        let layers = [PalettedStorage::new(0), PalettedStorage::new(0)];
+        let encoded = encode_subchunk_v9(-1, &layers, |_, id| state(id)).unwrap();
+        assert_eq!(decode_subchunk_v9_header(&encoded).unwrap(), (2, -1));
+        assert_eq!(&encoded[..3], &[9, 2, 0xff]);
+    }
+
+    #[test]
+    fn rejects_invalid_layer_count_and_version() {
+        assert_eq!(
+            encode_subchunk_v9(0, &[], |_, id| state(id)).unwrap_err(),
+            SubChunkError::InvalidLayerCount
+        );
+        assert_eq!(
+            decode_subchunk_v9_header(&[8, 1, 0]).unwrap_err(),
+            SubChunkError::InvalidVersion(8)
+        );
+        assert_eq!(
+            decode_subchunk_v9_header(&[9, 3, 0]).unwrap_err(),
+            SubChunkError::InvalidLayerCount
+        );
+    }
+}
