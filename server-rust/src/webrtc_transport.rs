@@ -169,11 +169,35 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
                                                         Ok(login) if login.client_protocol_version == TARGET_PROTOCOL_VERSION => {
                                                             match parse_connection_request(&login.connection_request) {
                                                                 Ok(request) => {
-                                                                    println!(
-                                                                        "NetherNet: Login request parsed ({} certificate entries, authentication type {}); JWT verification is still pending",
-                                                                        request.certificate_chain.len(),
-                                                                        request.authentication_type
-                                                                    );
+                                                                    if request.authentication_type == 1 {
+                                                                        eprintln!("NetherNet: guest authentication is not supported");
+                                                                        let _ = channel.close().await;
+                                                                        return;
+                                                                    }
+                                                                    if request.multiplayer_token.is_empty() {
+                                                                        let now = std::time::SystemTime::now()
+                                                                            .duration_since(std::time::UNIX_EPOCH)
+                                                                            .map(|duration| duration.as_secs())
+                                                                            .unwrap_or(0);
+                                                                        match crate::login_auth::verify_legacy_login(&request, now) {
+                                                                            Ok(identity) => {
+                                                                                println!(
+                                                                                    "NetherNet: legacy Login cryptographic checks passed (Xbox authenticated: {})",
+                                                                                    identity.xbox_authenticated
+                                                                                );
+                                                                            }
+                                                                            Err(error) => {
+                                                                                eprintln!("NetherNet: legacy Login authentication failed: {error}");
+                                                                                let _ = channel.close().await;
+                                                                                return;
+                                                                            }
+                                                                        }
+                                                                    } else {
+                                                                        println!(
+                                                                            "NetherNet: modern multiplayer-token Login parsed ({} certificate entries); trusted multiplayer-token verification is pending",
+                                                                            request.certificate_chain.len()
+                                                                        );
+                                                                    }
                                                                 }
                                                                 Err(error) => {
                                                                     eprintln!("NetherNet: invalid Login connection request: {error}");
