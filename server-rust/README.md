@@ -8,7 +8,9 @@ Early development. NexoraRust currently has tested packet framing, Zlib and
 Snappy compression, NetherNet data-channel framing, client identity
 verification, and an optional authenticated HTTP/WebRTC signaling path.
 Bedrock Login and gameplay are not implemented, so it does **not** yet replace
-Nukkit MOT.
+Nukkit MOT. Native LevelDB access and version-9 sub-chunk persistence primitives
+are now present, but complete chunk loading, world metadata, and generation are
+still unfinished.
 
 ## Target
 
@@ -102,7 +104,13 @@ are still not implemented.
 - `src/signaling.rs`: bounded HTTP signaling routes and peer-session lifecycle.
 - `src/sessions.rs`: bounded active peer-session registry.
 - `src/status.rs`: diagnostic health and status endpoints when signaling is
-   not configured.
+  not configured.
+- `src/bedrock_database.rs`: native LevelDB world database open/read/write,
+  atomic batches, deletion, and flush operations.
+- `src/subchunk.rs`: version-9 Bedrock sub-chunk envelope and persistent
+  palette layer encoding.
+- `src/world_storage.rs`: persists encoded sub-chunks using Bedrock dimension
+  keys; loading currently validates the envelope, not yet the full palette.
 - `src/server.rs`: target version/protocol constants and process startup.
 - `docs/NETHERNET.md`: transport flow, identity requirements, and remaining
   implementation gates.
@@ -113,7 +121,9 @@ are still not implemented.
 2. VarInt, packet framing, compression, and network settings.
 3. NetherNet signaling and WebRTC data channel.
 4. Bedrock encryption and Login/session handling.
-5. Player identity, worlds/chunks, and gameplay.
+5. Full sub-chunk palette/NBT decoding and block-state registry.
+6. World metadata, chunk loading, saving, and generation.
+7. Player identity, chunk streaming, and gameplay.
 
 ## Development principles
 
