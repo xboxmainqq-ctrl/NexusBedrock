@@ -282,7 +282,6 @@ pub enum PaletteSerializationError {
     MissingRuntimeState(u32),
     Nbt(crate::nbt::NbtError),
 }
-
 /// Nukkit-MOT's runtime palette storage used by DATA_3D biome sections.
 /// Unlike sub-chunk disk palettes, this stores palette entries as little-endian u32 IDs.
 pub fn encode_runtime_storage(storage: &PalettedStorage) -> Vec<u8> {
