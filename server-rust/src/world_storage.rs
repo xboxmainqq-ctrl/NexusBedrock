@@ -71,6 +71,7 @@ impl std::fmt::Display for WorldStorageError {
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
             Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
             Self::Nbt(error) => write!(formatter, "block entity NBT error: {error}"),
+            Self::BlockTicks(error) => write!(formatter, "block tick queue error: {error}"),
             Self::Palette(error) => write!(formatter, "biome palette error: {error}"),
         }
     }
@@ -1918,6 +1919,18 @@ mod tests {
             block_entities: Vec::new(),
             actor_records: None,
             legacy_entities: vec![legacy.clone()],
+            pending_ticks: Some(vec![PendingBlockTick {
+                x: 8,
+                y: 65,
+                z: -4,
+                delay: 30,
+                priority: 1,
+                block_state: Some(NbtValue::Compound(vec![
+                    ("name".into(), NbtValue::String("minecraft:fire".into())),
+                    ("states".into(), NbtValue::Compound(Vec::new())),
+                ])),
+                legacy_tile_id: None,
+            }]),
         };
 
         save_chunk_column_snapshot(&database, -3, 5, 0, -4, 19, &snapshot, |_, _| None, true)
