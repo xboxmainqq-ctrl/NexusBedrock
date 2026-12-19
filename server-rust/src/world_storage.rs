@@ -1560,7 +1560,15 @@ mod tests {
 
         assert!(matches!(
             save_chunk_column_snapshot(
-                &database, 1, 2, 0, -1, 1, &snapshot, |_, id| state(id), true
+                &database,
+                1,
+                2,
+                0,
+                -1,
+                1,
+                &snapshot,
+                |_, id| state(id),
+                true
             ),
             Err(WorldStorageError::SectionOutsideDimension(2))
         ));
