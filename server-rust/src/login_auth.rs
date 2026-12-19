@@ -98,8 +98,8 @@ fn verify_es384_jwt(
     }
 
     let signature_bytes = decode_segment(signature_part)?;
-    let signature = Signature::from_slice(&signature_bytes)
-        .map_err(|_| LoginAuthError::InvalidToken)?;
+    let signature =
+        Signature::from_slice(&signature_bytes).map_err(|_| LoginAuthError::InvalidToken)?;
     let public_key = p384::PublicKey::from_public_key_der(key_der)
         .map_err(|_| LoginAuthError::InvalidPublicKey)?;
     let verifying_key = VerifyingKey::from(public_key);
@@ -110,11 +110,18 @@ fn verify_es384_jwt(
 
     let claims: Value = serde_json::from_slice(&decode_segment(claims_part)?)
         .map_err(|_| LoginAuthError::InvalidClaims)?;
-    let exp = claims.get("exp").and_then(Value::as_u64).ok_or(LoginAuthError::InvalidClaims)?;
+    let exp = claims
+        .get("exp")
+        .and_then(Value::as_u64)
+        .ok_or(LoginAuthError::InvalidClaims)?;
     if exp <= now_unix {
         return Err(LoginAuthError::Expired);
     }
-    if claims.get("nbf").and_then(Value::as_u64).is_some_and(|nbf| nbf > now_unix) {
+    if claims
+        .get("nbf")
+        .and_then(Value::as_u64)
+        .is_some_and(|nbf| nbf > now_unix)
+    {
         return Err(LoginAuthError::NotYetValid);
     }
     if let Some(issuer) = expected_issuer {
@@ -132,10 +139,16 @@ fn verify_es384_jwt(
 }
 
 fn x5u_key(token: &str) -> Result<Vec<u8>, LoginAuthError> {
-    let header_part = token.split('.').next().ok_or(LoginAuthError::InvalidToken)?;
+    let header_part = token
+        .split('.')
+        .next()
+        .ok_or(LoginAuthError::InvalidToken)?;
     let header: Value = serde_json::from_slice(&decode_segment(header_part)?)
         .map_err(|_| LoginAuthError::InvalidToken)?;
-    let x5u = header.get("x5u").and_then(Value::as_str).ok_or(LoginAuthError::InvalidPublicKey)?;
+    let x5u = header
+        .get("x5u")
+        .and_then(Value::as_str)
+        .ok_or(LoginAuthError::InvalidPublicKey)?;
     decode_public_key(x5u)
 }
 
@@ -170,8 +183,18 @@ pub fn verify_legacy_login(
         if let Some(next) = third.next_key {
             key = next;
         }
-        let extra_data = third.claims.get("extraData").cloned().ok_or(LoginAuthError::InvalidClaims)?;
-        if xbox_authenticated && extra_data.get("XUID").and_then(Value::as_str).unwrap_or_default().is_empty() {
+        let extra_data = third
+            .claims
+            .get("extraData")
+            .cloned()
+            .ok_or(LoginAuthError::InvalidClaims)?;
+        if xbox_authenticated
+            && extra_data
+                .get("XUID")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .is_empty()
+        {
             return Err(LoginAuthError::InvalidClaims);
         }
         third.claims
@@ -236,7 +259,10 @@ mod tests {
         };
         let verified = verify_legacy_login(&request, now).unwrap();
         assert!(!verified.xbox_authenticated);
-        assert_eq!(verified.client_data_claims["ServerAddress"], "localhost:19132");
+        assert_eq!(
+            verified.client_data_claims["ServerAddress"],
+            "localhost:19132"
+        );
         assert_eq!(verified.client_public_key_der, der.as_bytes());
     }
 
@@ -280,6 +306,9 @@ mod tests {
             multiplayer_token: String::new(),
             client_data_token: String::new(),
         };
-        assert_eq!(verify_legacy_login(&request, now), Err(LoginAuthError::Expired));
+        assert_eq!(
+            verify_legacy_login(&request, now),
+            Err(LoginAuthError::Expired)
+        );
     }
 }
