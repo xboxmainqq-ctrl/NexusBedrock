@@ -7,6 +7,7 @@ mod nethernet;
 mod network_settings;
 mod sdp;
 mod server;
+mod server_identity;
 mod status;
 mod webrtc_transport;
 
