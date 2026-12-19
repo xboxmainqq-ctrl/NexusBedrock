@@ -52,8 +52,8 @@ make clients attempt a connection that cannot complete.
   packet-batch payload framing.
 - `src/status.rs`: bounded, localhost-by-default HTTP health and status
   endpoints. It does not expose a game listener.
-- `src/nethernet.rs`: one-byte NetherNet data-channel frame decoding and
-  reliable-channel fragment reassembly with size and ordering checks.
+- `src/nethernet.rs`: one-byte NetherNet data-channel frame encoding/decoding
+  and reliable-channel fragment reassembly with size and ordering checks.
 - `src/server.rs`: target version/protocol constants and process startup.
 - `docs/NETHERNET.md`: verified transport flow, identity requirements, and implementation gates.
 
