@@ -701,7 +701,8 @@ mod tests {
 
     #[test]
     fn falls_back_to_legacy_entities_when_modern_records_are_not_loadable() {
-        let modern = crate::nbt::encode_root("", &serializable_entity("removed:plugin_entity")).unwrap();
+        let modern =
+            crate::nbt::encode_root("", &serializable_entity("removed:plugin_entity")).unwrap();
         let modern_record = crate::world_storage::ActorRecord {
             storage_key: [9; 8],
             raw_nbt: modern,
