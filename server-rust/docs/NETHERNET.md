@@ -48,6 +48,23 @@ The official guide describes the assertion envelope, JWT checks, detached JWS
 fingerprint signature, and trust-on-first-use behavior in detail. Do not
 replace these checks with a permissive placeholder.
 
+
+## Data-channel framing
+
+The official guide specifies two SCTP data channels:
+
+- ReliableDataChannel: ordered and reliable; supports fragmentation.
+- UnreliableDataChannel: unordered and unreliable; must not be fragmented.
+
+Every SCTP message begins with a one-byte framing header. A zero header means
+a complete message, or the final fragment of a fragmented reliable message.
+A positive header is a countdown of the number of fragments still to follow.
+For example, a three-part message arrives with headers 2, 1, then 0.
+
+NexoraRust now implements the byte-header decoder and bounded reliable
+fragment reassembly in \`src/nethernet.rs\`. This module only processes message
+framing; it does not create WebRTC peers or open SCTP channels.
+
 ## NexoraRust implementation gates
 
 The diagnostic HTTP service in \`src/status.rs\` is intentionally separate
