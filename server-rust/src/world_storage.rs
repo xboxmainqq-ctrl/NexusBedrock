@@ -867,4 +867,55 @@ mod tests {
             .expect("load overworld subchunk")
             .is_none());
     }
+
+    #[test]
+    fn modern_actor_digest_roundtrips_and_cleans_stale_records() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let first = ActorRecord {
+            storage_key: actor_key_from_unique_id(42),
+            raw_nbt: vec![10, 0, 0, 0],
+        };
+        let stale = ActorRecord {
+            storage_key: actor_key_from_unique_id(99),
+            raw_nbt: vec![10, 0, 0, 0],
+        };
+        save_actor_records(&database, -4, 7, 0, &[first.clone(), stale.clone()], true)
+            .expect("save actors");
+        assert_eq!(
+            load_actor_records(&database, -4, 7, 0).unwrap(),
+            Some(vec![first.clone(), stale.clone()])
+        );
+
+        save_actor_records(&database, -4, 7, 0, &[first.clone()], true)
+            .expect("replace actor snapshot");
+        assert_eq!(
+            load_actor_records(&database, -4, 7, 0).unwrap(),
+            Some(vec![first.clone()])
+        );
+        assert_eq!(
+            database.get(&actor_record_key(&stale.storage_key)).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn modern_actor_storage_is_dimension_scoped_and_empty_snapshot_deletes_digest() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let actor = ActorRecord {
+            storage_key: actor_key_from_unique_id(-123),
+            raw_nbt: vec![10, 0, 0, 0],
+        };
+        save_actor_records(&database, 1, 2, 1, &[actor.clone()], true)
+            .expect("save nether actor");
+        assert_eq!(load_actor_records(&database, 1, 2, 0).unwrap(), None);
+        assert_eq!(
+            load_actor_records(&database, 1, 2, 1).unwrap(),
+            Some(vec![actor])
+        );
+        save_actor_records(&database, 1, 2, 1, &[], true).expect("delete actor snapshot");
+        assert_eq!(load_actor_records(&database, 1, 2, 1).unwrap(), None);
+    }
+
 }
