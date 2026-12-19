@@ -236,7 +236,13 @@ mod tests {
             ("currentTick".into(), NbtValue::Int(0)),
             (
                 "tickList".into(),
-                NbtValue::List(vec![NbtValue::Compound(Vec::new())]),
+                NbtValue::List(vec![NbtValue::Compound(vec![(
+                    "blockState".into(),
+                    NbtValue::Compound(vec![(
+                        "name".into(),
+                        NbtValue::String("minecraft:fire".into()),
+                    )]),
+                )])]),
             ),
         ]);
         let encoded = nbt::encode_root("", &root).unwrap();
