@@ -28,7 +28,9 @@ impl std::fmt::Display for SubChunkError {
                 write!(formatter, "unsupported sub-chunk version {version}")
             }
             Self::Truncated => formatter.write_str("sub-chunk value is truncated"),
+            Self::TrailingBytes => formatter.write_str("sub-chunk has trailing bytes"),
             Self::Palette(error) => write!(formatter, "palette serialization failed: {error:?}"),
+            Self::PaletteDecode(error) => write!(formatter, "palette decoding failed: {error:?}"),
         }
     }
 }
