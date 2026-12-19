@@ -120,7 +120,9 @@ pub fn decode_packet_batch(input: &[u8]) -> Result<Vec<Packet>, CodecError> {
             return Err(CodecError::PacketTooLarge);
         }
 
-        let end = offset.checked_add(packet_len).ok_or(CodecError::PacketTooLarge)?;
+        let end = offset
+            .checked_add(packet_len)
+            .ok_or(CodecError::PacketTooLarge)?;
         if end > input.len() {
             return Err(CodecError::TruncatedPacket);
         }
@@ -148,9 +150,18 @@ mod tests {
     #[test]
     fn packet_batch_round_trip_handles_multiple_packets() {
         let packets = vec![
-            Packet { id: 1, payload: vec![10, 20] },
-            Packet { id: 300, payload: vec![] },
-            Packet { id: 0x1234, payload: vec![30, 40, 50] },
+            Packet {
+                id: 1,
+                payload: vec![10, 20],
+            },
+            Packet {
+                id: 300,
+                payload: vec![],
+            },
+            Packet {
+                id: 0x1234,
+                payload: vec![30, 40, 50],
+            },
         ];
         let encoded = encode_packet_batch(&packets).unwrap();
         assert_eq!(decode_packet_batch(&encoded).unwrap(), packets);
