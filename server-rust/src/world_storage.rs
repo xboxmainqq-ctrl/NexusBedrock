@@ -250,8 +250,7 @@ where
         return Ok(None);
     };
 
-    let section_count =
-        (i16::from(max_section_y) - i16::from(min_section_y) + 1) as usize;
+    let section_count = (i16::from(max_section_y) - i16::from(min_section_y) + 1) as usize;
     let mut subchunks = BTreeMap::new();
     for section_y in min_section_y..=max_section_y {
         if let Some((_, layers)) = load_subchunk_compatible(
@@ -269,23 +268,13 @@ where
         }
     }
 
-    let data3d = load_chunk_data3d(
-        database,
-        chunk_x,
-        chunk_z,
-        dimension_id,
-        section_count,
-    )?;
+    let data3d = load_chunk_data3d(database, chunk_x, chunk_z, dimension_id, section_count)?;
     let (height_map, biomes_2d, biomes_3d) = match data3d {
         Some((height_map, biomes_3d)) => (height_map, None, Some(biomes_3d)),
         None => {
-            let (height_map, biomes_2d) = load_chunk_data2d(
-                database,
-                chunk_x,
-                chunk_z,
-                dimension_id,
-            )?
-            .unwrap_or(([0; 256], [0; 256]));
+            let (height_map, biomes_2d) =
+                load_chunk_data2d(database, chunk_x, chunk_z, dimension_id)?
+                    .unwrap_or(([0; 256], [0; 256]));
             (height_map, Some(biomes_2d), None)
         }
     };
@@ -1143,27 +1132,14 @@ mod tests {
             .expect("save chunk metadata");
 
         database
-            .put(
-                &chunk_key(-3, 8, BedrockKeyType::Version),
-                &[6],
-                true,
-            )
+            .put(&chunk_key(-3, 8, BedrockKeyType::Version), &[6], true)
             .unwrap();
 
         let mut height_map = [0u16; 256];
         let mut biome_ids = [0u8; 256];
         height_map[0] = 250;
         biome_ids[0] = 7;
-        save_chunk_data2d(
-            &database,
-            -3,
-            8,
-            0,
-            &height_map,
-            &biome_ids,
-            true,
-        )
-        .unwrap();
+        save_chunk_data2d(&database, -3, 8, 0, &height_map, &biome_ids, true).unwrap();
 
         let mut legacy_subchunk = vec![0];
         let mut block_ids = [0u8; 4096];
