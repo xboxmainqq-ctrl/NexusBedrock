@@ -4,7 +4,9 @@ use crate::bedrock_database::{BedrockDatabase, StorageError};
 use crate::leveldb::{dimension_sub_chunk_key, sub_chunk_key};
 use crate::nbt::NbtValue;
 use crate::palette::PalettedStorage;
-use crate::subchunk::{decode_subchunk_v9_header, encode_subchunk_v9, SubChunkError};
+use crate::subchunk::{
+    decode_subchunk_v9, decode_subchunk_v9_header, encode_subchunk_v9, SubChunkError,
+};
 use bytes::Bytes;
 
 #[derive(Debug)]
@@ -88,6 +90,25 @@ pub fn load_subchunk(
     Ok(Some(value))
 }
 
+/// Loads a sub-chunk and resolves each persisted vanilla state through the block registry.
+pub fn load_subchunk_decoded<F>(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    section_y: i8,
+    runtime_for_state: F,
+) -> Result<Option<Vec<PalettedStorage>>, WorldStorageError>
+where
+    F: FnMut(usize, &NbtValue) -> Option<u32>,
+{
+    let Some(value) = load_subchunk(database, chunk_x, chunk_z, dimension_id, section_y)? else {
+        return Ok(None);
+    };
+    let (_, layers) = decode_subchunk_v9(&value, runtime_for_state)?;
+    Ok(Some(layers))
+}
+
 /// Removes a sub-chunk key, preventing deleted sections from reappearing on reload.
 pub fn delete_subchunk(
     database: &BedrockDatabase,
@@ -147,6 +168,41 @@ mod tests {
         assert!(load_subchunk(&database, -3, 8, 0, -4)
             .expect("load deleted subchunk")
             .is_none());
+    }
+
+    #[test]
+    fn loads_decoded_palette_with_runtime_registry_callback() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let mut layer = PalettedStorage::new(0);
+        layer.set(31, 5).unwrap();
+        save_subchunk(&database, 4, -2, 0, 3, &[layer], |_, id| state(id), true)
+            .expect("save subchunk");
+        let loaded = load_subchunk_decoded(&database, 4, -2, 0, 3, |_, value| {
+            let entries = match value {
+                NbtValue::Compound(entries) => entries,
+                _ => return None,
+            };
+            let name = entries.iter().find_map(|(key, value)| {
+                if key == "name" {
+                    if let NbtValue::String(name) = value {
+                        Some(name.as_str())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            })?;
+            match name {
+                "minecraft:air" => Some(0),
+                "minecraft:stone" => Some(5),
+                _ => None,
+            }
+        })
+        .expect("decode stored palette")
+        .expect("stored subchunk");
+        assert_eq!(loaded[0].get(31).unwrap(), 5);
     }
 
     #[test]
