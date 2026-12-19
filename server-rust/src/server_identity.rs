@@ -8,7 +8,7 @@ use std::{fmt, fs, path::Path};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use p384::ecdsa::{signature::Signer, Signature, SigningKey};
-use p384::pkcs8::DecodePrivateKey;
+use p384::pkcs8::{DecodePrivateKey, EncodePublicKey};
 use serde::Serialize;
 
 use crate::sdp::{self, Fingerprint};
@@ -217,7 +217,7 @@ mod tests {
         assert_eq!(claims["cpk"]["kty"], "EC");
         assert_eq!(claims["cpk"]["crv"], "P-384");
 
-        let public_key = VerifyingKey::from(identity.signing_key.verifying_key());
+        let public_key = identity.signing_key.verifying_key();
         let signature = Signature::from_slice(&signature).unwrap();
         public_key
             .verify(
