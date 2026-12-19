@@ -297,3 +297,60 @@ where
         other => Err(SubChunkError::InvalidVersion(other)),
     }
 }
+
+
+#[cfg(test)]
+mod compatibility_tests {
+    use super::*;
+
+    fn state(runtime_id: u32) -> Option<NbtValue> {
+        Some(NbtValue::Compound(vec![
+            ("name".into(), NbtValue::String(if runtime_id == 0 {
+                "minecraft:air"
+            } else {
+                "minecraft:stone"
+            }.into())),
+            ("states".into(), NbtValue::Compound(vec![])),
+            ("version".into(), NbtValue::Int(18168865)),
+        ]))
+    }
+
+    #[test]
+    fn decodes_legacy_numeric_block_arrays_and_optional_light_data() {
+        let mut bytes = vec![7];
+        let mut ids = [0u8; 4096];
+        let mut metadata = [0u8; 2048];
+        ids[19] = 5;
+        metadata[19 >> 1] = 0x30;
+        bytes.extend_from_slice(&ids);
+        bytes.extend_from_slice(&metadata);
+        bytes.extend_from_slice(&[0; 4096]);
+
+        let (section_y, layers) = decode_subchunk_compatible(
+            &bytes,
+            -2,
+            |_, _| None,
+            |id, data| u32::from(id) * 16 + u32::from(data),
+        ).unwrap();
+        assert_eq!(section_y, -2);
+        assert_eq!(layers[0].get(19).unwrap(), 83);
+        assert_eq!(layers[1].get(19).unwrap(), 0);
+    }
+
+    #[test]
+    fn decodes_palette_formats_one_eight_and_nine() {
+        let disk = encode_disk_storage(&PalettedStorage::new(0), state).unwrap();
+
+        let mut v1 = vec![1];
+        v1.extend_from_slice(&disk);
+        assert_eq!(decode_subchunk_compatible(&v1, -3, |_, _| Some(0), |_, _| 0).unwrap().0, -3);
+
+        let mut v8 = vec![8, 1];
+        v8.extend_from_slice(&disk);
+        assert_eq!(decode_subchunk_compatible(&v8, -4, |_, _| Some(0), |_, _| 0).unwrap().0, -4);
+
+        let mut v9 = vec![9, 1, 0xfd];
+        v9.extend_from_slice(&disk);
+        assert_eq!(decode_subchunk_compatible(&v9, 0, |_, _| Some(0), |_, _| 0).unwrap().0, -3);
+    }
+}
