@@ -4,20 +4,22 @@ An independent Minecraft Bedrock server implementation written in Rust.
 
 ## Status
 
-Early development. The project currently contains unsigned VarInt primitives,
-packet encoding/decoding, and length-prefixed packet-batch framing with unit
-tests. It does **not** yet accept Minecraft clients and cannot replace Nukkit MOT.
+Early development. NexoraRust currently has tested VarInt and packet framing
+primitives plus a small diagnostic HTTP service. It does **not** yet accept
+Minecraft clients and cannot replace Nukkit MOT.
 
 ## Target
 
 - Game version: Minecraft Bedrock 1.26.60
-- Protocol version: 2225 (target constant; verify against the exact client build before networking work)
-- Transport target: NetherNet/WebRTC research is required before implementation.
+- Protocol version: 2225
+- Required gameplay transport: NetherNet over WebRTC
 
-The target transport and protocol details must be verified against reliable,
-version-specific specifications. No client compatibility is claimed yet.
+The protocol reference lists 1.26.60 as protocol 2225. The official NetherNet
+onboarding guide describes the HTTP signaling exchange and WebRTC data channel.
+The transport is not implemented here yet, so the project does not claim
+Bedrock client compatibility.
 
-## Build
+## Build and run
 
 Requires Rust stable:
 
@@ -28,20 +30,40 @@ cargo test --all-targets
 cargo run
 ```
 
+By default, the diagnostic service listens only on localhost:
+
+- `http://127.0.0.1:19133/health`
+- `http://127.0.0.1:19133/status`
+
+To change its bind address, set `NEXORA_STATUS_ADDR`, for example:
+
+```sh
+NEXORA_STATUS_ADDR=0.0.0.0:19133 cargo run
+```
+
+This is a diagnostic endpoint only. It intentionally does not return success
+from `/v1/join`, because Bedrock interprets that endpoint as proof of
+NetherNet support. Returning success before WebRTC signaling is ready would
+make clients attempt a connection that cannot complete.
+
 ## Current modules
 
-- `src/codec.rs`: unsigned VarInt, packet framing, and length-prefixed packet-batch payload framing.
-- `src/server.rs`: target version/protocol constants and startup status.
+- `src/codec.rs`: unsigned VarInt, packet framing, and length-prefixed
+  packet-batch payload framing.
+- `src/status.rs`: bounded, localhost-by-default HTTP health and status
+  endpoints. It does not expose a game listener.
+- `src/server.rs`: target version/protocol constants and process startup.
 
 The packet-batch helpers operate on an already decompressed payload. They do
-not implement compression, encryption, login packets, transport, or sessions.
+not implement compression, encryption, login packets, WebRTC, signaling,
+authenticated sessions, worlds, or gameplay.
 
 ## Roadmap
 
 1. Reproducible build and CI
-2. VarInt, packet framing, and packet-batch payload primitives (current)
-3. Verify and implement the transport required by the target Bedrock release
-4. Batch compression and encryption
+2. VarInt, packet framing, and packet-batch payload primitives
+3. NetherNet signaling and WebRTC data channel
+4. Bedrock batch compression and encryption
 5. Login handshake and authenticated sessions
 6. Minimal client join, then worlds/chunks/gameplay
 
