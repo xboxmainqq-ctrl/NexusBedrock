@@ -333,6 +333,16 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unsupported_b64_jws_header_parameter() {
+        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"ES384","b64":true}"#);
+        let signature = URL_SAFE_NO_PAD.encode(vec![7u8; 96]);
+        assert_eq!(
+            parse_detached_fingerprints_jws(&format!("{header}..{signature}")),
+            Err(SdpError::InvalidDetachedJws)
+        );
+    }
+
+    #[test]
     fn rejects_non_detached_jws_payload() {
         let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"ES384"}"#);
         let signature = URL_SAFE_NO_PAD.encode(vec![7u8; 96]);
