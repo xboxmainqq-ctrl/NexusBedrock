@@ -4,10 +4,11 @@ An independent Minecraft Bedrock server implementation written in Rust.
 
 ## Status
 
-Early development. NexoraRust currently has tested VarInt, packet framing,
-Zlib and Snappy batch compression, NetworkSettingsPacket serialization,
-NetherNet data-channel framing, and a small diagnostic HTTP service. It does
-**not** yet accept Minecraft clients and cannot replace Nukkit MOT.
+Early development. NexoraRust currently has tested packet framing, Zlib and
+Snappy compression, NetherNet data-channel framing, client identity
+verification, and an optional authenticated HTTP/WebRTC signaling path.
+Bedrock Login and gameplay are not implemented, so it does **not** yet replace
+Nukkit MOT.
 
 ## Target
 
@@ -15,11 +16,11 @@ NetherNet data-channel framing, and a small diagnostic HTTP service. It does
 - Protocol version: 2225
 - Required gameplay transport: NetherNet over WebRTC
 
-The protocol reference lists 1.26.60 as protocol 2225. The official NetherNet
-onboarding guide describes the HTTP signaling exchange and WebRTC data channel.
-The project now contains an authenticated SDP-answer helper, but the HTTP
-signaling route and full Bedrock session are not wired up, so it does not claim
-Bedrock client compatibility.
+The project exposes authenticated GET/POST signaling when explicitly
+configured, retains peer sessions, and removes failed/closed sessions. This is
+transport plumbing only: Bedrock Login, encryption/session setup, worlds, and
+gameplay packet handlers remain unfinished. Client compatibility is not
+claimed.
 
 ## Build and run
 
@@ -32,7 +33,8 @@ cargo test --all-targets
 cargo run
 ```
 
-By default, the diagnostic service listens only on localhost:
+With no signaling configuration, the diagnostic service listens only on
+localhost:
 
 - `http://127.0.0.1:19133/health`
 - `http://127.0.0.1:19133/status`
@@ -43,49 +45,75 @@ To change its bind address, set `NEXORA_STATUS_ADDR`, for example:
 NEXORA_STATUS_ADDR=0.0.0.0:19133 cargo run
 ```
 
-This is a diagnostic endpoint only. It intentionally does not return success
-from `/v1/join`, because Bedrock interprets that endpoint as proof of
-NetherNet support. Returning success before WebRTC signaling is ready would
-make clients attempt a connection that cannot complete.
+## Optional NetherNet signaling configuration
+
+The signaling listener starts only when **all** of these variables are set:
+
+- `NEXORA_SIGNALING_ADDR`: HTTP bind address, for example `0.0.0.0:19134`.
+- `NEXORA_AUTH_JWKS_FILE`: path to a trusted Minecraft authorization-service JWKS JSON file.
+- `NEXORA_AUTH_ISSUER`: exact issuer expected in GameServerToken.
+- `NEXORA_AUTH_AUDIENCE`: exact audience expected in GameServerToken.
+- `NEXORA_IDENTITY_KEY_FILE`: path to the operator's P-384 PKCS#8 DER private key.
+- `NEXORA_IDENTITY_DOMAIN`: identity-provider domain placed in the signed server identity.
+
+Example (replace the trust values with the values for the trusted auth service
+and provision both files outside Git):
+
+```sh
+export NEXORA_SIGNALING_ADDR=0.0.0.0:19134
+export NEXORA_AUTH_JWKS_FILE=/secure/minecraft-auth-jwks.json
+export NEXORA_AUTH_ISSUER='https://your-trusted-issuer/'
+export NEXORA_AUTH_AUDIENCE='your-expected-audience'
+export NEXORA_IDENTITY_KEY_FILE=/secure/nexora-identity-p384.der
+export NEXORA_IDENTITY_DOMAIN=your-server-domain
+cargo run
+```
+
+The HTTP handler enforces header/body limits, rejects ambiguous body framing,
+accepts only `application/sdp` for POST, verifies the client JWT and detached
+fingerprint signature, gathers a complete ICE answer, signs the server
+identity, and stores the peer session. Failed and closed peer connections are
+removed. Never commit the operator private key or trusted JWKS file to Git.
+
+For production, put the HTTP signaling route behind HTTPS. The WebRTC UDP
+candidate must also be reachable from clients; this build currently binds an
+ephemeral UDP port and does not yet configure STUN/TURN or validate NAT
+traversal. A successful signaling response therefore does not prove that a
+remote Bedrock client can establish a usable connection. Login and gameplay
+are still not implemented.
 
 ## Current modules
 
-- `src/codec.rs`: unsigned VarInt, packet framing, and length-prefixed
-  packet-batch payload framing, with 2 MiB per-packet, 8 MiB per-batch, and
-  65,536-packet defensive limits.
-- `src/compression.rs`: bounded Zlib and raw Snappy batch compression,
-  including the one-byte batch algorithm header.
-- `src/network_settings.rs`: packet 143 serialization, including the
-  1.26.60 uint16 compression algorithm values, plus outgoing batch encoding
-  driven by the negotiated Zlib, Snappy, or no-compression setting.
-- `src/webrtc_transport.rs`: WebRTC peer builder plus handlers for the two
-  NetherNet data channels. It validates channel labels, decodes reliable /
-  unreliable framing, decompresses batches, and parses packet boundaries.
-  It can validate a client identity, negotiate an SDP answer, wait for full
-  ICE gathering, and sign the server answer identity. The helper is not yet
-  exposed through an HTTP signaling endpoint. Login and gameplay handlers are
-  not implemented.
-- `src/status.rs`: bounded, localhost-by-default HTTP health and status
-  endpoints. It does not expose a game listener.
-- `src/nethernet.rs`: one-byte NetherNet data-channel frame encoding/decoding
-  and reliable-channel fragment reassembly with size and ordering checks.
+- `src/codec.rs`: unsigned VarInt, packet framing, and length-prefixed packet
+  batches, with defensive packet, batch, and packet-count limits.
+- `src/compression.rs`: bounded Zlib and raw Snappy batch compression.
+- `src/network_settings.rs`: NetworkSettingsPacket 143 serialization and
+  outgoing batch encoding for Zlib, Snappy, or no compression.
+- `src/nethernet.rs`: NetherNet frame encoding/decoding and bounded reliable
+  fragment reassembly.
+- `src/sdp.rs`: bounded SDP and client identity parsing, fingerprint
+  canonicalization, and detached ES384 fingerprint signature verification.
+- `src/auth.rs`: RS256 GameServerToken verification against explicitly
+  trusted JWKS, plus issuer/audience/time checks.
+- `src/server_identity.rs`: persistent PKCS#8 P-384 operator key loading and
+  self-signed ES384 server identity generation.
+- `src/webrtc_transport.rs`: max-bundle WebRTC peers, authenticated SDP
+  answer generation, ICE gathering, and the two NetherNet data channels.
+- `src/signaling.rs`: bounded HTTP signaling routes and peer-session lifecycle.
+- `src/sessions.rs`: bounded active peer-session registry.
+- `src/status.rs`: diagnostic health and status endpoints when signaling is
+   not configured.
 - `src/server.rs`: target version/protocol constants and process startup.
-- `src/server_identity.rs`: persistent PKCS#8 P-384 operator key loading and self-signed ES384 JWT / detached SDP fingerprint assertions. The private key must be provisioned outside Git.
-- `docs/NETHERNET.md`: verified transport flow, identity requirements, and implementation gates.
-
-The operator-identity signing primitive and authenticated SDP-answer helper
-are implemented and covered by unit tests. They are not yet connected to an
-HTTP signaling route or persistent session manager. These modules do not yet
-implement compression negotiation with a connected client, encryption, login
-packets, NetherNet HTTP signaling, authenticated sessions, worlds, or gameplay.
+- `docs/NETHERNET.md`: transport flow, identity requirements, and remaining
+  implementation gates.
 
 ## Roadmap
 
-1. Reproducible build and CI
-2. VarInt, packet framing, compression, and network settings
-3. NetherNet signaling and WebRTC data channel
-4. Encryption and authenticated sessions
-5. Minimal client join, then worlds/chunks/gameplay
+1. Reproducible build and CI.
+2. VarInt, packet framing, compression, and network settings.
+3. NetherNet signaling and WebRTC data channel.
+4. Bedrock encryption and Login/session handling.
+5. Player identity, worlds/chunks, and gameplay.
 
 ## Development principles
 
