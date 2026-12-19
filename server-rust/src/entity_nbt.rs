@@ -194,7 +194,9 @@ where
 }
 
 fn normalize_painting(fields: &mut Vec<(String, NbtValue)>) {
-    if is_entity(fields, "83", &["Painting"]) && get(fields, "Motive").is_none() {
+    if is_entity(fields, "83", &["Painting"])
+        && !matches!(get(fields, "Motive"), Some(NbtValue::String(_)))
+    {
         let motif = match get(fields, "Motif") {
             Some(NbtValue::String(motif)) => Some(motif.clone()),
             _ => None,
@@ -595,6 +597,34 @@ mod tests {
         assert_eq!(
             normalize_for_nukkit_load(&mut bad_pos, |_| true, |_| None, |_| None),
             EntityNbtLoadStatus::Invalid
+        );
+    }
+
+    #[test]
+    fn painting_motif_replaces_a_non_string_motive() {
+        let mut painting = NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String("83".into())),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Double(1.0),
+                    NbtValue::Double(2.0),
+                    NbtValue::Double(3.0),
+                ]),
+            ),
+            ("Motive".into(), NbtValue::Int(5)),
+            ("Motif".into(), NbtValue::String("Kebab".into())),
+        ]);
+        assert_eq!(
+            normalize_for_nukkit_load(&mut painting, |id| id == "83", |_| None, |_| None),
+            EntityNbtLoadStatus::Loadable
+        );
+        let NbtValue::Compound(fields) = painting else {
+            panic!("compound expected");
+        };
+        assert_eq!(
+            get(&fields, "Motive"),
+            Some(&NbtValue::String("Kebab".into()))
         );
     }
 
