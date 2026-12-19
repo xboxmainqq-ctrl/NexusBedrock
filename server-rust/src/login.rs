@@ -1,6 +1,6 @@
 //! Bounded decoding of the first Bedrock Login packet.
 //!
-//! This module only decodes the packet envelope. The connection-request JSON
+//! This module only decodes the packet envelope. The connection-request token envelope
 //! and its JWT chain must be authenticated before any identity fields are
 //! trusted or a player session is created.
 
@@ -12,9 +12,9 @@ pub const MAX_CONNECTION_REQUEST_BYTES: usize = 128 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginPacket {
     pub client_protocol_version: i32,
-    /// Opaque UTF-8 connection-request JSON. Never trust its claims before
-    /// validating the certificate chain and client-data signature.
-    pub connection_request: String,
+    /// Opaque encoded connection-request token data. Never trust its claims
+    /// before validating the certificate chain and client-data signature.
+    pub connection_request: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +24,6 @@ pub enum LoginDecodeError {
     TruncatedLength,
     LengthTooLarge,
     TruncatedConnectionRequest,
-    InvalidUtf8,
     TrailingBytes,
 }
 
@@ -38,7 +37,6 @@ impl std::fmt::Display for LoginDecodeError {
             Self::TruncatedLength => write!(f, "Login connection-request length is truncated"),
             Self::LengthTooLarge => write!(f, "Login connection request exceeds 128 KiB"),
             Self::TruncatedConnectionRequest => write!(f, "Login connection request is truncated"),
-            Self::InvalidUtf8 => write!(f, "Login connection request is not UTF-8"),
             Self::TrailingBytes => write!(f, "Login packet contains unexpected trailing bytes"),
         }
     }
@@ -80,9 +78,7 @@ pub fn decode_login_packet(packet: &Packet) -> Result<LoginPacket, LoginDecodeEr
         return Err(LoginDecodeError::TrailingBytes);
     }
 
-    let connection_request = std::str::from_utf8(&packet.payload[request_start..request_end])
-        .map_err(|_| LoginDecodeError::InvalidUtf8)?
-        .to_owned();
+    let connection_request = packet.payload[request_start..request_end].to_vec();
 
     Ok(LoginPacket {
         client_protocol_version,
@@ -107,9 +103,9 @@ mod tests {
 
     #[test]
     fn decodes_protocol_version_and_connection_request() {
-        let decoded = decode_login_packet(&packet(2225, br#"{"chain":[]}"#)).unwrap();
+        let decoded = decode_login_packet(&packet(2225, &[0xff, 0x00, 0x7f])).unwrap();
         assert_eq!(decoded.client_protocol_version, 2225);
-        assert_eq!(decoded.connection_request, r#"{"chain":[]}"#);
+        assert_eq!(decoded.connection_request, vec![0xff, 0x00, 0x7f]);
     }
 
     #[test]
