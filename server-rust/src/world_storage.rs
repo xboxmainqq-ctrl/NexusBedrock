@@ -311,9 +311,9 @@ where
         // Nukkit-MOT changed the legacy key layout at chunk version 3.
         let (x, y, z) = if chunk_version >= 3 {
             (
-                (packed_position & 0x0f) as usize,
-                ((packed_position >> 9) & 0xff) as usize,
-                ((packed_position >> 4) & 0x0f) as usize,
+                ((packed_position >> 12) & 0x0f) as usize,
+                (packed_position & 0xff) as usize,
+                ((packed_position >> 8) & 0x0f) as usize,
             )
         } else {
             (
@@ -1185,7 +1185,7 @@ mod tests {
         let x = 2i32;
         let z = 3i32;
         let y = 4i32;
-        let packed_position = x | (z << 4) | ((y & 0xff) << 9);
+        let packed_position = (x << 12) | (z << 8) | (y & 0xff);
         let full_block = 5u16 | (3u16 << 8);
         let mut extra = Vec::new();
         extra.extend_from_slice(&1i32.to_le_bytes());
