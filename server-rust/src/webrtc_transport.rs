@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use tokio::sync::Notify;
+use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::peer_connection::{
     PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
     RTCIceGatheringState, RTCSessionDescription,
