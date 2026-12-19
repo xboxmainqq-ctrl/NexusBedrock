@@ -24,12 +24,22 @@ pub struct LoginConnectionRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoginRequestError {
-    TruncatedChainLength, InvalidChainLength, ChainJsonTooLarge,
-    TruncatedChainJson, InvalidChainJson, InvalidCertificate,
-    TooManyChainTokens, InvalidChainToken, InvalidAuthenticationType,
-    InvalidMultiplayerToken, TruncatedClientDataLength,
-    InvalidClientDataLength, ClientDataTokenTooLarge,
-    TruncatedClientDataToken, InvalidClientDataToken, TrailingBytes,
+    TruncatedChainLength,
+    InvalidChainLength,
+    ChainJsonTooLarge,
+    TruncatedChainJson,
+    InvalidChainJson,
+    InvalidCertificate,
+    TooManyChainTokens,
+    InvalidChainToken,
+    InvalidAuthenticationType,
+    InvalidMultiplayerToken,
+    TruncatedClientDataLength,
+    InvalidClientDataLength,
+    ClientDataTokenTooLarge,
+    TruncatedClientDataToken,
+    InvalidClientDataToken,
+    TrailingBytes,
 }
 
 impl std::fmt::Display for LoginRequestError {
@@ -37,27 +47,38 @@ impl std::fmt::Display for LoginRequestError {
         write!(f, "{self:?}")
     }
 }
+
 impl std::error::Error for LoginRequestError {}
 
 /// Structural parsing only. JWT signatures and claims must be authenticated
 /// before any identity or client-data fields are trusted.
-pub fn parse_connection_request(input: &[u8]) -> Result<LoginConnectionRequest, LoginRequestError> {
+pub fn parse_connection_request(
+    input: &[u8],
+) -> Result<LoginConnectionRequest, LoginRequestError> {
     let mut cursor = 0usize;
-    let chain_json_len = read_i32_length(input, &mut cursor, LoginRequestError::TruncatedChainLength)?;
-    if chain_json_len == 0 { return Err(LoginRequestError::InvalidChainLength); }
-    if chain_json_len > MAX_CHAIN_JSON_BYTES { return Err(LoginRequestError::ChainJsonTooLarge); }
-    let chain_json = take_bytes(input, &mut cursor, chain_json_len)
-        .ok_or(LoginRequestError::TruncatedChainJson)?;
+    let chain_json_len =
+        read_i32_length(input, &mut cursor, LoginRequestError::TruncatedChainLength)?;
+    if chain_json_len == 0 {
+        return Err(LoginRequestError::InvalidChainLength);
+    }
+    if chain_json_len > MAX_CHAIN_JSON_BYTES {
+        return Err(LoginRequestError::ChainJsonTooLarge);
+    }
+    let chain_json =
+        take_bytes(input, &mut cursor, chain_json_len).ok_or(LoginRequestError::TruncatedChainJson)?;
     let value: serde_json::Value =
         serde_json::from_slice(chain_json).map_err(|_| LoginRequestError::InvalidChainJson)?;
 
     let certificate_value = value.get("Certificate").unwrap_or(&value);
     let certificate: serde_json::Value = match certificate_value {
-        serde_json::Value::String(encoded) => serde_json::from_str(encoded)
-            .map_err(|_| LoginRequestError::InvalidCertificate)?,
+        serde_json::Value::String(encoded) => {
+            serde_json::from_str(encoded).map_err(|_| LoginRequestError::InvalidCertificate)?
+        }
         other => other.clone(),
     };
-    let chain_value = certificate.get("chain").and_then(serde_json::Value::as_array)
+    let chain_value = certificate
+        .get("chain")
+        .and_then(serde_json::Value::as_array)
         .or_else(|| value.get("chain").and_then(serde_json::Value::as_array))
         .ok_or(LoginRequestError::InvalidCertificate)?;
     if chain_value.is_empty() || chain_value.len() > MAX_CHAIN_TOKENS {
@@ -66,8 +87,7 @@ pub fn parse_connection_request(input: &[u8]) -> Result<LoginConnectionRequest, 
     let mut certificate_chain = Vec::with_capacity(chain_value.len());
     for token in chain_value {
         let token = token.as_str().ok_or(LoginRequestError::InvalidChainToken)?;
-        if token.len() > MAX_JWT_BYTES
-            || token.bytes().any(|b| b.is_ascii_whitespace()) {
+        if token.len() > MAX_JWT_BYTES || token.bytes().any(|b| b.is_ascii_whitespace()) {
             return Err(LoginRequestError::InvalidChainToken);
         }
         certificate_chain.push(token.to_owned());
@@ -75,30 +95,43 @@ pub fn parse_connection_request(input: &[u8]) -> Result<LoginConnectionRequest, 
 
     let authentication_type = match value.get("AuthenticationType") {
         None => 0,
-        Some(value) => value.as_u64()
+        Some(value) => value
+            .as_u64()
             .filter(|number| *number <= u8::MAX as u64)
             .ok_or(LoginRequestError::InvalidAuthenticationType)? as u8,
     };
-    let multiplayer_token = value.get("Token")
-        .and_then(serde_json::Value::as_str).unwrap_or_default();
+    let multiplayer_token = value
+        .get("Token")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
     if multiplayer_token.len() > MAX_JWT_BYTES
         || (!multiplayer_token.is_empty()
-            && multiplayer_token.bytes().any(|b| b.is_ascii_whitespace())) {
+            && multiplayer_token.bytes().any(|b| b.is_ascii_whitespace()))
+    {
         return Err(LoginRequestError::InvalidMultiplayerToken);
     }
 
-    let client_data_len = read_i32_length(input, &mut cursor, LoginRequestError::TruncatedClientDataLength)?;
-    if client_data_len == 0 { return Err(LoginRequestError::InvalidClientDataLength); }
+    let client_data_len = read_i32_length(
+        input,
+        &mut cursor,
+        LoginRequestError::TruncatedClientDataLength,
+    )?;
+    if client_data_len == 0 {
+        return Err(LoginRequestError::InvalidClientDataLength);
+    }
     if client_data_len > MAX_CLIENT_DATA_TOKEN_BYTES {
         return Err(LoginRequestError::ClientDataTokenTooLarge);
     }
-    let client_data = take_bytes(input, &mut cursor, client_data_len)
-        .ok_or(LoginRequestError::TruncatedClientDataToken)?;
-    if cursor != input.len() { return Err(LoginRequestError::TrailingBytes); }
-    let client_data_token = std::str::from_utf8(client_data)
-        .map_err(|_| LoginRequestError::InvalidClientDataToken)?;
+    let client_data =
+        take_bytes(input, &mut cursor, client_data_len).ok_or(LoginRequestError::TruncatedClientDataToken)?;
+    if cursor != input.len() {
+        return Err(LoginRequestError::TrailingBytes);
+    }
+    let client_data_token =
+        std::str::from_utf8(client_data).map_err(|_| LoginRequestError::InvalidClientDataToken)?;
     if client_data_token.split('.').count() != 3
-        || client_data_token.bytes().any(|b| b.is_ascii_whitespace()) {
+        || client_data_token.bytes().any(|b| b.is_ascii_whitespace())
+    {
         return Err(LoginRequestError::InvalidClientDataToken);
     }
 
@@ -111,11 +144,16 @@ pub fn parse_connection_request(input: &[u8]) -> Result<LoginConnectionRequest, 
 }
 
 fn read_i32_length(
-    input: &[u8], cursor: &mut usize, truncated: LoginRequestError,
+    input: &[u8],
+    cursor: &mut usize,
+    truncated: LoginRequestError,
 ) -> Result<usize, LoginRequestError> {
     let end = cursor.checked_add(4).ok_or_else(|| truncated.clone())?;
-    let bytes: [u8; 4] = input.get(*cursor..end).ok_or_else(|| truncated.clone())?
-        .try_into().map_err(|_| truncated)?;
+    let bytes: [u8; 4] = input
+        .get(*cursor..end)
+        .ok_or_else(|| truncated.clone())?
+        .try_into()
+        .map_err(|_| truncated)?;
     *cursor = end;
     let length = i32::from_le_bytes(bytes);
     usize::try_from(length).map_err(|_| LoginRequestError::InvalidChainLength)
@@ -227,7 +265,6 @@ mod tests {
         assert_eq!(decoded.connection_request, vec![0xff, 0x00, 0x7f]);
     }
 
-
     fn append_i32_le(buffer: &mut Vec<u8>, value: usize) {
         buffer.extend_from_slice(&(value as i32).to_le_bytes());
     }
@@ -248,10 +285,13 @@ mod tests {
             "Certificate": certificate,
             "AuthenticationType": 2,
             "Token": "multiplayer.jwt"
-        }).to_string();
+        })
+        .to_string();
         let parsed = parse_connection_request(&connection_request(
-            json.as_bytes(), b"header.payload.signature"
-        )).unwrap();
+            json.as_bytes(),
+            b"header.payload.signature",
+        ))
+        .unwrap();
         assert_eq!(parsed.certificate_chain, ["first.jwt", "second.jwt"]);
         assert_eq!(parsed.authentication_type, 2);
         assert_eq!(parsed.multiplayer_token, "multiplayer.jwt");
@@ -261,9 +301,9 @@ mod tests {
     #[test]
     fn parses_legacy_certificate_object() {
         let json = br#"{"Certificate":{"chain":["legacy.jwt"]},"Token":""}"#;
-        let parsed = parse_connection_request(&connection_request(
-            json, b"header.payload.signature"
-        )).unwrap();
+        let parsed =
+            parse_connection_request(&connection_request(json, b"header.payload.signature"))
+                .unwrap();
         assert_eq!(parsed.certificate_chain, ["legacy.jwt"]);
         assert_eq!(parsed.authentication_type, 0);
     }
@@ -282,7 +322,8 @@ mod tests {
         );
         assert_eq!(
             parse_connection_request(&connection_request(
-                br#"{"Certificate":{"chain":["a"]}}"#, b"bad"
+                br#"{"Certificate":{"chain":["a"]}}"#,
+                b"bad"
             )),
             Err(LoginRequestError::InvalidClientDataToken)
         );
