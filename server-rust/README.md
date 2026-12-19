@@ -17,7 +17,8 @@ NetherNet data-channel framing, and a small diagnostic HTTP service. It does
 
 The protocol reference lists 1.26.60 as protocol 2225. The official NetherNet
 onboarding guide describes the HTTP signaling exchange and WebRTC data channel.
-The transport is not implemented here yet, so the project does not claim
+The project now contains an authenticated SDP-answer helper, but the HTTP
+signaling route and full Bedrock session are not wired up, so it does not claim
 Bedrock client compatibility.
 
 ## Build and run
@@ -60,8 +61,10 @@ make clients attempt a connection that cannot complete.
 - `src/webrtc_transport.rs`: WebRTC peer builder plus handlers for the two
   NetherNet data channels. It validates channel labels, decodes reliable /
   unreliable framing, decompresses batches, and parses packet boundaries.
-  It does not yet accept SDP offers, authenticate clients, or implement login
-  and gameplay packet handlers.
+  It can validate a client identity, negotiate an SDP answer, wait for full
+  ICE gathering, and sign the server answer identity. The helper is not yet
+  exposed through an HTTP signaling endpoint. Login and gameplay handlers are
+  not implemented.
 - `src/status.rs`: bounded, localhost-by-default HTTP health and status
   endpoints. It does not expose a game listener.
 - `src/nethernet.rs`: one-byte NetherNet data-channel frame encoding/decoding
@@ -70,11 +73,11 @@ make clients attempt a connection that cannot complete.
 - `src/server_identity.rs`: persistent PKCS#8 P-384 operator key loading and self-signed ES384 JWT / detached SDP fingerprint assertions. The private key must be provisioned outside Git.
 - `docs/NETHERNET.md`: verified transport flow, identity requirements, and implementation gates.
 
-The operator-identity signing primitive is implemented and tested, but it is
-not yet connected to an SDP answer. These modules do not yet implement
-compression negotiation with a connected client, encryption, login packets,
-NetherNet HTTP signaling, authenticated sessions, worlds, or gameplay. The
-WebRTC module only constructs a peer object.
+The operator-identity signing primitive and authenticated SDP-answer helper
+are implemented and covered by unit tests. They are not yet connected to an
+HTTP signaling route or persistent session manager. These modules do not yet
+implement compression negotiation with a connected client, encryption, login
+packets, NetherNet HTTP signaling, authenticated sessions, worlds, or gameplay.
 
 ## Roadmap
 
