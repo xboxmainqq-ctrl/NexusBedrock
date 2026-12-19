@@ -211,6 +211,34 @@ mod tests {
     }
 
     #[test]
+    fn parses_client_identity_envelope() {
+        let assertion = r#"{"token":"jwt.value.signature","fingerprints":"aGVhZGVy..c2ln"}"#;
+        let envelope = serde_json::json!({
+            "idp": {"domain":"auth.minecraft.org","protocol":"default"},
+            "assertion": assertion
+        });
+        let encoded = STANDARD.encode(envelope.to_string());
+        let parsed = parse_client_identity(&encoded).unwrap();
+        assert_eq!(parsed.auth_domain, "auth.minecraft.org");
+        assert_eq!(parsed.token, "jwt.value.signature");
+        assert_eq!(parsed.fingerprints_jws, "aGVhZGVy..c2ln");
+    }
+
+    #[test]
+    fn rejects_invalid_identity_base64() {
+        assert_eq!(parse_client_identity("%%%"), Err(SdpError::InvalidIdentityEncoding));
+    }
+
+    #[test]
+    fn rejects_wrong_identity_protocol() {
+        let envelope = serde_json::json!({
+            "idp": {"domain":"auth.minecraft.org","protocol":"other"},
+            "assertion": "{}"
+        });
+        assert_eq!(parse_client_identity(&STANDARD.encode(envelope.to_string())), Err(SdpError::InvalidIdentityProtocol));
+    }
+
+    #[test]
     fn fingerprint_payload_uses_canonical_json() {
         let fingerprints = vec![Fingerprint {
             algorithm: "SHA-256".to_owned(),
