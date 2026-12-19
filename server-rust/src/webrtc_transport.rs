@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::peer_connection::{
-    sdp::session_description::RTCSessionDescription, PeerConnection, PeerConnectionBuilder,
+    sdp::RTCSessionDescription, PeerConnection, PeerConnectionBuilder,
     PeerConnectionEventHandler, RTCConfigurationBuilder,
 };
 
