@@ -248,7 +248,7 @@ fn load_block_extra_data(
     chunk_x: i32,
     chunk_z: i32,
     dimension_id: i32,
-) -> Result<BTreeMap<i16, u16>, WorldStorageError> {
+) -> Result<BTreeMap<i32, u16>, WorldStorageError> {
     let key = if dimension_id == 0 {
         chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockExtraData).to_vec()
     } else {
@@ -283,7 +283,7 @@ fn load_block_extra_data(
     let mut records = BTreeMap::new();
     for index in 0..record_count {
         let offset = 4 + index * 6;
-        let position = i32::from_le_bytes(value[offset..offset + 4].try_into().unwrap()) as i16;
+        let position = i32::from_le_bytes(value[offset..offset + 4].try_into().unwrap());
         let full_block = u16::from_le_bytes([value[offset + 4], value[offset + 5]]);
         records.insert(position, full_block);
     }
@@ -291,9 +291,10 @@ fn load_block_extra_data(
 }
 
 fn apply_block_extra_data<F>(
+    chunk_version: u8,
     section_y: i8,
     layers: &mut [PalettedStorage],
-    records: &BTreeMap<i16, u16>,
+    records: &BTreeMap<i32, u16>,
     runtime_for_legacy: &mut F,
 ) -> Result<(), WorldStorageError>
 where
@@ -306,24 +307,32 @@ where
         return Ok(());
     };
 
-    let first_y = i32::from(section_y) << 4;
-    for y in first_y..first_y + 16 {
-        for z in 0..16i32 {
-            for x in 0..16i32 {
-                // Keep the exact signed-short packing used by Nukkit-MOT.
-                let packed_position = (x | (z << 4) | ((y & 0xff) << 9)) as i16;
-                if let Some(full_block) = records.get(&packed_position) {
-                    let block_id = full_block & 0x00ff;
-                    let block_data = ((full_block >> 8) & 0x000f) as u8;
-                    let runtime_id = runtime_for_legacy(block_id, block_data);
-                    let storage_index =
-                        ((x as usize) << 8) | ((z as usize) << 4) | ((y as usize) & 0x0f);
-                    second_layer
-                        .set(storage_index, runtime_id)
-                        .map_err(|error| WorldStorageError::Palette(format!("{error:?}")))?;
-                }
-            }
+    for (&packed_position, &full_block) in records {
+        // Nukkit-MOT changed the legacy key layout at chunk version 3.
+        let (x, y, z) = if chunk_version >= 3 {
+            (
+                ((packed_position >> 12) & 0x0f) as usize,
+                (packed_position & 0xff) as usize,
+                ((packed_position >> 8) & 0x0f) as usize,
+            )
+        } else {
+            (
+                ((packed_position >> 11) & 0x0f) as usize,
+                (packed_position & 0x7f) as usize,
+                ((packed_position >> 7) & 0x0f) as usize,
+            )
+        };
+        if (y >> 4) as i8 != section_y {
+            continue;
         }
+
+        let block_id = full_block & 0x00ff;
+        let block_data = ((full_block >> 8) & 0x000f) as u8;
+        let runtime_id = runtime_for_legacy(block_id, block_data);
+        let storage_index = (x << 8) | (z << 4) | (y & 0x0f);
+        second_layer
+            .set(storage_index, runtime_id)
+            .map_err(|error| WorldStorageError::Palette(format!("{error:?}")))?;
     }
     Ok(())
 }
@@ -378,6 +387,7 @@ where
             // the Y byte in the version-9 envelope is not used by its chunk loader.
             let mut layers = layers;
             apply_block_extra_data(
+                header.version,
                 section_y,
                 &mut layers,
                 &extra_blocks,
@@ -1620,7 +1630,7 @@ mod tests {
         let layers = vec![PalettedStorage::new(0), PalettedStorage::new(0)];
         save_subchunk(&database, 8, -4, 0, 0, &layers, |_, id| state(id), true).unwrap();
 
-        let packed_position = 2 | (3 << 4) | (4 << 9);
+        let packed_position = (2 << 12) | (3 << 8) | 4;
         let mut extra = Vec::new();
         extra.extend_from_slice(&1i32.to_le_bytes());
         extra.extend_from_slice(&packed_position.to_le_bytes());
