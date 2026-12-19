@@ -8,7 +8,7 @@ use std::{fmt, fs, path::Path};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use p384::ecdsa::{signature::Signer, Signature, SigningKey};
-use p384::pkcs8::{DecodePrivateKey, EncodePublicKey};
+use p384::pkcs8::DecodePrivateKey;
 use serde::Serialize;
 
 use crate::sdp::{self, Fingerprint};
@@ -170,8 +170,8 @@ impl ServerIdentity {
 mod tests {
     use super::*;
     use base64::engine::general_purpose::STANDARD;
-    use p384::ecdsa::{signature::Verifier, VerifyingKey};
-    use p384::pkcs8::EncodePrivateKey;
+    use p384::ecdsa::signature::Verifier;
+    use p384::pkcs8::{EncodePrivateKey, EncodePublicKey};
     use serde::Deserialize;
 
     #[derive(Deserialize)]
