@@ -34,11 +34,8 @@ where
         return EntityNbtLoadStatus::Invalid;
     };
 
-    let id_status = normalize_entity_id(
-        fields,
-        &mut can_create_entity,
-        &mut identifier_to_nukkit_id,
-    );
+    let id_status =
+        normalize_entity_id(fields, &mut can_create_entity, &mut identifier_to_nukkit_id);
     if id_status != EntityNbtLoadStatus::Loadable {
         return id_status;
     }
@@ -104,9 +101,7 @@ fn normalize_double_vector(
                 let Some(value) = number_as_f64(&items[index]) else {
                     return false;
                 };
-                if !value.is_finite()
-                    || (coordinate && value.abs() > ENTITY_COORDINATES_MAX_VALUE)
-                {
+                if !value.is_finite() || (coordinate && value.abs() > ENTITY_COORDINATES_MAX_VALUE) {
                     return false;
                 }
                 values[index] = value;
