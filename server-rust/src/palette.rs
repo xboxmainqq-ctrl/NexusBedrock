@@ -274,9 +274,61 @@ impl PalettedStorage {
     }
 }
 
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaletteSerializationError {
+    MissingRuntimeState(u32),
+    Nbt(crate::nbt::NbtError),
+}
+
+/// Encodes a persistent Bedrock block layer: palette header, packed words,
+/// palette length, then one little-endian named-root NBT compound per state.
+/// The resolver must return the vanilla { name, states, version } compound
+/// for each runtime ID; runtime IDs themselves are never written to disk.
+pub fn encode_disk_storage<F>(
+    storage: &PalettedStorage,
+    mut state_for_runtime: F,
+) -> Result<Vec<u8>, PaletteSerializationError>
+where
+    F: FnMut(u32) -> Option<crate::nbt::NbtValue>,
+{
+    let mut output = storage.encode_index_header(false);
+    for runtime_id in storage.palette() {
+        let state = state_for_runtime(*runtime_id)
+            .ok_or(PaletteSerializationError::MissingRuntimeState(*runtime_id))?;
+        let encoded = crate::nbt::encode_root("", &state)
+            .map_err(PaletteSerializationError::Nbt)?;
+        output.extend_from_slice(&encoded);
+    }
+    Ok(output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nbt::NbtValue;
+
+
+    #[test]
+    fn disk_storage_writes_palette_length_and_empty_named_nbt_roots() {
+        let mut storage = PalettedStorage::new(0);
+        storage.set(7, 42).unwrap();
+        let encode_state = |runtime_id| {
+            Some(NbtValue::Compound(vec![
+                ("name".into(), NbtValue::String(
+                    if runtime_id == 0 { "minecraft:air" } else { "minecraft:stone" }.into()
+                )),
+                ("states".into(), NbtValue::Compound(vec![])),
+                ("version".into(), NbtValue::Int(18168865)),
+            ]))
+        };
+
+        let encoded = encode_disk_storage(&storage, encode_state).unwrap();
+        assert_eq!(encoded[0], (BitArrayVersion::V1.bits() << 1));
+        assert_eq!(&encoded[5..9], &2u32.to_le_bytes());
+        assert_eq!(&encoded[9..12], &[10, 0, 0]);
+        assert_eq!(encoded[encoded.len() - 3..], [10, 0, 0]);
+    }
 
     #[test]
     fn padded_versions_pack_without_crossing_words() {
