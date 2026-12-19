@@ -55,6 +55,56 @@ where
     normalize_entity_specific_fields(fields, &mut resolve_block_state)
 }
 
+/// Applies Nukkit-MOT's EntityNbtAdapter.prepareForSave contract.
+///
+/// The UUID pair is (most-significant bits, least-significant bits). Existing
+/// UniqueID values are retained; otherwise UUID bits or the runtime entity ID
+/// are used with Nukkit's zero-value fallback.
+pub fn prepare_entity_for_save(
+    nbt: &mut NbtValue,
+    identifier: Option<&str>,
+    entity_id: i64,
+    uuid_bits: Option<(i64, i64)>,
+) -> Option<i64> {
+    let NbtValue::Compound(fields) = nbt else {
+        return None;
+    };
+
+    if let Some(identifier) = identifier {
+        set(fields, "identifier", NbtValue::String(identifier.to_owned()));
+    }
+
+    if get(fields, "UniqueID").is_some() {
+        return Some(
+            get(fields, "UniqueID")
+                .and_then(number_as_i64)
+                .unwrap_or(0),
+        );
+    }
+
+    let mut unique_id = match uuid_bits {
+        Some((most_significant, least_significant)) => {
+            if least_significant != 0 {
+                least_significant
+            } else if most_significant != 0 {
+                most_significant
+            } else {
+                1
+            }
+        }
+        None => entity_id,
+    };
+    if unique_id == 0 {
+        unique_id = entity_id;
+    }
+    if unique_id == 0 {
+        unique_id = 1;
+    }
+
+    set(fields, "UniqueID", NbtValue::Long(unique_id));
+    Some(unique_id)
+}
+
 fn normalize_entity_id<C, I>(
     fields: &mut Vec<(String, NbtValue)>,
     can_create_entity: &mut C,
@@ -365,6 +415,18 @@ fn number_as_f64(value: &NbtValue) -> Option<f64> {
     }
 }
 
+fn number_as_i64(value: &NbtValue) -> Option<i64> {
+    match value {
+        NbtValue::Byte(value) => Some(i64::from(*value)),
+        NbtValue::Short(value) => Some(i64::from(*value)),
+        NbtValue::Int(value) => Some(i64::from(*value)),
+        NbtValue::Long(value) => Some(*value),
+        NbtValue::Float(value) => Some(*value as i64),
+        NbtValue::Double(value) => Some(*value as i64),
+        _ => None,
+    }
+}
+
 fn number_as_i32(value: &NbtValue) -> Option<i32> {
     match value {
         NbtValue::Byte(value) => Some(i32::from(*value)),
@@ -528,6 +590,59 @@ mod tests {
                 ]),
             ),
         ])
+    }
+
+    #[test]
+    fn prepare_for_save_preserves_existing_unique_id_and_sets_identifier() {
+        let mut entity = NbtValue::Compound(vec![("UniqueID".into(), NbtValue::Long(44))]);
+        assert_eq!(
+            prepare_entity_for_save(
+                &mut entity,
+                Some("minecraft:pig"),
+                99,
+                Some((11, 22)),
+            ),
+            Some(44)
+        );
+        let NbtValue::Compound(fields) = entity else {
+            panic!("compound expected");
+        };
+        assert_eq!(
+            get(&fields, "identifier"),
+            Some(&NbtValue::String("minecraft:pig".into()))
+        );
+        assert_eq!(get(&fields, "UniqueID"), Some(&NbtValue::Long(44)));
+    }
+
+    #[test]
+    fn prepare_for_save_uses_uuid_low_bits_then_high_bits() {
+        let mut low = NbtValue::Compound(Vec::new());
+        assert_eq!(
+            prepare_entity_for_save(&mut low, None, 7, Some((12, 34))),
+            Some(34)
+        );
+        let NbtValue::Compound(low_fields) = low else {
+            panic!("compound expected");
+        };
+        assert_eq!(get(&low_fields, "UniqueID"), Some(&NbtValue::Long(34)));
+
+        let mut high = NbtValue::Compound(Vec::new());
+        assert_eq!(
+            prepare_entity_for_save(&mut high, None, 7, Some((12, 0))),
+            Some(12)
+        );
+    }
+
+    #[test]
+    fn prepare_for_save_falls_back_to_runtime_id_then_one() {
+        let mut runtime = NbtValue::Compound(Vec::new());
+        assert_eq!(
+            prepare_entity_for_save(&mut runtime, None, 77, Some((0, 0))),
+            Some(77)
+        );
+
+        let mut one = NbtValue::Compound(Vec::new());
+        assert_eq!(prepare_entity_for_save(&mut one, None, 0, Some((0, 0))), Some(1));
     }
 
     #[test]
