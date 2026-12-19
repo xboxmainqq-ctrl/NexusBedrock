@@ -238,11 +238,13 @@ pub fn verify_client_identity(
 mod tests {
     use super::*;
 
-
     #[test]
     fn verifies_complete_signed_client_identity() {
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        use p384::ecdsa::{signature::Signer as P384Signer, Signature as P384Signature, SigningKey as P384SigningKey};
+        use p384::ecdsa::{
+            signature::Signer as P384Signer, Signature as P384Signature,
+            SigningKey as P384SigningKey,
+        };
         use p384::pkcs8::EncodePublicKey;
         use rand::rngs::OsRng;
         use rsa::pkcs1v15::SigningKey as RsaSigningKey;
@@ -260,7 +262,8 @@ mod tests {
                 "n": URL_SAFE_NO_PAD.encode(rsa_public.n().to_bytes_be()),
                 "e": URL_SAFE_NO_PAD.encode(rsa_public.e().to_bytes_be())
             }]
-        }).to_string();
+        })
+        .to_string();
 
         let client_key = P384SigningKey::from_slice(&[7u8; 48]).unwrap();
         let client_public_der = client_key.verifying_key().to_public_key_der().unwrap();
@@ -268,25 +271,35 @@ mod tests {
             algorithm: "sha-256".into(),
             digest: "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F".into(),
         };
-        let canonical = sdp::canonical_fingerprint_payload(std::slice::from_ref(&fingerprint)).unwrap();
+        let canonical =
+            sdp::canonical_fingerprint_payload(std::slice::from_ref(&fingerprint)).unwrap();
         let fp_header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES384"}"#);
         let fp_payload = URL_SAFE_NO_PAD.encode(canonical.as_bytes());
         let fp_input = format!("{fp_header}.{fp_payload}");
         let fp_signature: P384Signature = client_key.sign(fp_input.as_bytes());
-        let detached = format!("{fp_header}..{}", URL_SAFE_NO_PAD.encode(fp_signature.to_bytes()));
+        let detached = format!(
+            "{fp_header}..{}",
+            URL_SAFE_NO_PAD.encode(fp_signature.to_bytes())
+        );
 
         let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256","kid":"trusted-key","typ":"JWT"}"#);
-        let claims = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&serde_json::json!({
-            "iss": "https://auth.example/",
-            "aud": ["other", "game-server"],
-            "exp": 2_000_000_000u64,
-            "nbf": 1_800_000_000u64,
-            "cpk": STANDARD.encode(client_public_der.as_bytes())
-        })).unwrap());
+        let claims = URL_SAFE_NO_PAD.encode(
+            serde_json::to_vec(&serde_json::json!({
+                "iss": "https://auth.example/",
+                "aud": ["other", "game-server"],
+                "exp": 2_000_000_000u64,
+                "nbf": 1_800_000_000u64,
+                "cpk": STANDARD.encode(client_public_der.as_bytes())
+            }))
+            .unwrap(),
+        );
         let signing_input = format!("{header}.{claims}");
         let jwt_signer = RsaSigningKey::<Sha256>::new(rsa_private);
         let jwt_signature = jwt_signer.sign(signing_input.as_bytes());
-        let token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(jwt_signature.to_vec()));
+        let token = format!(
+            "{signing_input}.{}",
+            URL_SAFE_NO_PAD.encode(jwt_signature.to_vec())
+        );
 
         let identity = ClientIdentity {
             auth_domain: "auth.example".into(),
@@ -300,7 +313,8 @@ mod tests {
             "https://auth.example/",
             "game-server",
             1_900_000_000,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(verified, client_public_der.as_bytes());
     }
 
