@@ -5,7 +5,7 @@
 //! by the caller; runtime IDs are never written to disk.
 
 use crate::nbt::NbtValue;
-use crate::palette::{encode_disk_storage, PaletteSerializationError, PalettedStorage};
+use crate::palette::{decode_disk_storage, encode_disk_storage, PaletteError, PaletteSerializationError, PalettedStorage};
 
 pub const CURRENT_SUBCHUNK_VERSION: u8 = 9;
 pub const MAX_SUBCHUNK_LAYERS: usize = 2;
@@ -15,7 +15,9 @@ pub enum SubChunkError {
     InvalidLayerCount,
     InvalidVersion(u8),
     Truncated,
+    TrailingBytes,
     Palette(PaletteSerializationError),
+    PaletteDecode(PaletteError),
 }
 
 impl std::fmt::Display for SubChunkError {
@@ -66,6 +68,32 @@ where
     }
 
     Ok(output)
+}
+
+/// Fully decodes a version-9 sub-chunk and maps vanilla palette states to runtime IDs.
+pub fn decode_subchunk_v9<F>(
+    bytes: &[u8],
+    mut runtime_for_state: F,
+) -> Result<(i8, Vec<PalettedStorage>), SubChunkError>
+where
+    F: FnMut(usize, &NbtValue) -> Option<u32>,
+{
+    let (layer_count, section_y) = decode_subchunk_v9_header(bytes)?;
+    let mut offset = 3usize;
+    let mut layers = Vec::with_capacity(layer_count);
+    for layer_index in 0..layer_count {
+        let (storage, consumed) = decode_disk_storage(
+            bytes.get(offset..).ok_or(SubChunkError::Truncated)?,
+            |state| runtime_for_state(layer_index, state),
+        )
+        .map_err(SubChunkError::PaletteDecode)?;
+        offset = offset.checked_add(consumed).ok_or(SubChunkError::Truncated)?;
+        layers.push(storage);
+    }
+    if offset != bytes.len() {
+        return Err(SubChunkError::TrailingBytes);
+    }
+    Ok((section_y, layers))
 }
 
 /// Validates the version-9 envelope and returns its layer count and section Y.
@@ -122,6 +150,51 @@ mod tests {
         let encoded = encode_subchunk_v9(-1, &layers, |_, id| state(id)).unwrap();
         assert_eq!(decode_subchunk_v9_header(&encoded).unwrap(), (2, -1));
         assert_eq!(&encoded[..3], &[9, 2, 0xff]);
+    }
+
+    #[test]
+    fn fully_decodes_v9_layers_and_palette_states() {
+        let mut first = PalettedStorage::new(0);
+        first.set(23, 5).unwrap();
+        let second = PalettedStorage::new(0);
+        let encoded = encode_subchunk_v9(-7, &[first, second], |_, id| state(id)).unwrap();
+        let (section_y, layers) = decode_subchunk_v9(&encoded, |_, value| {
+            let entries = match value {
+                NbtValue::Compound(entries) => entries,
+                _ => return None,
+            };
+            let name = entries.iter().find_map(|(key, value)| {
+                if key == "name" {
+                    if let NbtValue::String(name) = value {
+                        Some(name.as_str())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            })?;
+            match name {
+                "minecraft:air" => Some(0),
+                "minecraft:stone" => Some(5),
+                _ => None,
+            }
+        }).unwrap();
+        assert_eq!(section_y, -7);
+        assert_eq!(layers.len(), 2);
+        assert_eq!(layers[0].get(23).unwrap(), 5);
+        assert_eq!(layers[1].get(23).unwrap(), 0);
+    }
+
+    #[test]
+    fn rejects_trailing_subchunk_bytes() {
+        let encoded = encode_subchunk_v9(0, &[PalettedStorage::new(0)], |_, id| state(id)).unwrap();
+        let mut corrupted = encoded;
+        corrupted.push(0);
+        assert_eq!(
+            decode_subchunk_v9(&corrupted, |_, _| Some(0)).unwrap_err(),
+            SubChunkError::TrailingBytes
+        );
     }
 
     #[test]
