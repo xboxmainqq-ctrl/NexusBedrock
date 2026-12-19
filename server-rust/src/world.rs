@@ -574,11 +574,12 @@ mod tests {
         };
         base.subchunks.insert(0, vec![PalettedStorage::new(99)]);
 
-        let snapshot = world
-            .snapshot_chunk_column(0, 0, -4, 19, &base)
-            .unwrap();
+        let snapshot = world.snapshot_chunk_column(0, 0, -4, 19, &base).unwrap();
 
-        assert_eq!(snapshot.subchunks[&4][0].get((1 << 8) | (2 << 4)).unwrap(), 17);
+        assert_eq!(
+            snapshot.subchunks[&4][0].get((1 << 8) | (2 << 4)).unwrap(),
+            17
+        );
         assert_eq!(snapshot.subchunks[&4][1].get(0).unwrap(), 0);
         assert_eq!(snapshot.height_map, [23; 256]);
         assert_eq!(snapshot.biomes_2d, Some([4; 256]));
