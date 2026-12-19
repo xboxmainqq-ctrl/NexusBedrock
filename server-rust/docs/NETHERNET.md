@@ -71,15 +71,23 @@ The diagnostic HTTP service in `src/status.rs` is intentionally separate
 from NetherNet. It does not expose `/v1/join`, because a successful response
 to that endpoint tells the Bedrock client that NetherNet is supported.
 
-Before adding that route, NexoraRust must have all of the following:
+The current WebRTC layer now builds a max-bundle peer, accepts the two
+client-created data channels, validates the client GameServerToken and
+detached fingerprint signature when given trusted JWKS, and can generate a
+complete ICE-gathered answer with a signed operator identity. The authenticated
+answer helper is not yet connected to an HTTP listener or a persistent session
+manager.
 
-- A WebRTC implementation with the data-channel configuration required by
-  the client.
-- Complete ICE gathering before returning the SDP answer (the documented
-  signaling flow uses non-trickle ICE).
-- Correct client identity validation and server identity signing.
-- Bounded request bodies, connection limits, timeouts, and safe error paths.
-- Tests using captured protocol fixtures that contain no real player secrets.
+Remaining gates before enabling `GET /v1/join`:
+
+- Implement bounded HTTP GET/POST handling for the documented signaling paths.
+- Load trusted Minecraft auth JWKS and operator key from explicit operator
+  configuration; do not follow URLs supplied by a client token.
+- Retain each negotiated PeerConnection after returning the answer and enforce
+  session/player limits and cleanup.
+- Add captured, non-secret signaling fixtures and end-to-end tests.
+- Confirm that the server's UDP candidates are reachable from external clients;
+  local host candidates alone may fail behind NAT.
 
 Only after these gates pass should `GET /v1/join` return a success status.
 
@@ -90,16 +98,12 @@ of an incoming SDP document. It enforces a 256 KiB input limit, extracts
 fingerprint attributes and a single identity attribute, and produces an SDP
 copy with the identity line removed before it is handed to WebRTC.
 
-This is deliberately only a parsing boundary. The module now decodes the
-bounded identity envelope and structurally parses the detached JWS protected
-header (currently accepting ES384 and its 96-byte compact signature form).
-It still does **not** verify the GameServerToken JWT against Minecraft auth
-service public keys, verify the detached JWS cryptographically against the
-validated `cpk`, or authorize a player. Signaling must remain
-disabled until those cryptographic checks and server-side identity signing
-are implemented.
-
-The SDP module also builds the canonical fingerprint JSON payload used as the
-detached JWS signing input. This is serialization only: signature verification
-still requires validating the GameServerToken, extracting its `cpk` key, and
-verifying the detached JWS with an explicitly supported algorithm.
+This is deliberately only a parsing boundary. The module decodes the bounded
+identity envelope and parses the detached JWS protected header. The
+`auth.rs` module verifies RS256 GameServerToken signatures against caller-
+supplied trusted JWKS, checks issuer/audience/time claims, extracts the
+validated P-384 `cpk`, and verifies the detached ES384 fingerprint signature.
+The `server_identity.rs` module loads a persistent PKCS#8 P-384 operator key
+and creates the self-signed JWT plus detached fingerprint assertion used in
+server answers. The WebRTC helper composes these checks into an authenticated
+SDP answer, but no HTTP route calls it yet.
