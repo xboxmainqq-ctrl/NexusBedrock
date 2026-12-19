@@ -2,6 +2,7 @@
 
 mod codec;
 mod server;
+mod status;
 
 fn main() {
     if let Err(error) = server::run() {
