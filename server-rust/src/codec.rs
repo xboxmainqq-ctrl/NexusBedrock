@@ -178,10 +178,7 @@ mod tests {
     #[test]
     fn packet_batch_rejects_packet_without_id() {
         // One-byte packet length followed by an empty packet body.
-        assert_eq!(
-            decode_packet_batch(&[0]),
-            Err(CodecError::TruncatedVarInt)
-        );
+        assert_eq!(decode_packet_batch(&[0]), Err(CodecError::TruncatedVarInt));
     }
 
     #[test]
