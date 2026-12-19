@@ -80,6 +80,14 @@ a signed server identity, and retains the peer in a bounded session registry.
 Failed and closed peer connections request session cleanup. HTTP requests,
 SDP bodies, concurrent connections, and active sessions are bounded.
 
+The first Bedrock `LoginPacket` now has a bounded envelope decoder in
+`src/login.rs`. It reads the big-endian client protocol integer and the
+length-prefixed connection-request string, with a 128 KiB cap and strict
+truncation/trailing-byte checks. The inner connection-request token structure
+is intentionally kept opaque at this stage: its identity chain, multiplayer
+token, client-data JWT, and client public key still require cryptographic
+validation before the server may trust a player identity.
+
 This is still only the transport/signaling layer. It does not yet implement
 the Bedrock Login handshake, packet dispatch, encryption/session state,
 resource-pack flow, world data, or gameplay. A successful signaling response
