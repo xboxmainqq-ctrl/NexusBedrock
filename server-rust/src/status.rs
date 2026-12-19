@@ -69,6 +69,15 @@ fn handle_connection(mut stream: TcpStream) -> io::Result<()> {
         );
     }
 
+    if !request.windows(4).any(|window| window == b"\r\n\r\n") {
+        return write_response(
+            &mut stream,
+            "400 Bad Request",
+            "text/plain",
+            "incomplete request headers",
+        );
+    }
+
     let request_text = String::from_utf8_lossy(&request);
     let Some(request_line) = request_text.lines().next() else {
         return write_response(
@@ -82,6 +91,16 @@ fn handle_connection(mut stream: TcpStream) -> io::Result<()> {
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or_default();
     let path = parts.next().unwrap_or_default();
+    let version = parts.next().unwrap_or_default();
+
+    if version != "HTTP/1.0" && version != "HTTP/1.1" {
+        return write_response(
+            &mut stream,
+            "400 Bad Request",
+            "text/plain",
+            "invalid HTTP version",
+        );
+    }
 
     if method != "GET" {
         return write_response(
@@ -97,28 +116,32 @@ fn handle_connection(mut stream: TcpStream) -> io::Result<()> {
             write_response(&mut stream, "200 OK", "application/json", r#"{"ok":true}"#)
         }
         "/status" => {
-            let body = format!(
-                concat!(
-                    "{{",
-                    "\"name\":\"NexoraRust\",",
-                    "\"version\":\"{}\",",
-                    "\"protocol\":{},",
-                    "\"players\":0,",
-                    "\"maxPlayers\":10,",
-                    "\"nethernetSignaling\":false,",
-                    "\"gameplayTransport\":false,",
-                    "\"acceptsGameClients\":false",
-                    "}}"
-                ),
-                TARGET_GAME_VERSION,
-                TARGET_PROTOCOL_VERSION
-            );
+            let body = status_json();
             write_response(&mut stream, "200 OK", "application/json", &body)
         }
         // Do not return 2xx for /v1/join: Bedrock interprets that as
         // NetherNet support and proceeds to a WebRTC handshake we lack.
         _ => write_response(&mut stream, "404 Not Found", "text/plain", "not found"),
     }
+}
+
+fn status_json() -> String {
+    format!(
+        concat!(
+            "{{",
+            "\"name\":\"NexoraRust\",",
+            "\"version\":\"{}\",",
+            "\"protocol\":{},",
+            "\"players\":0,",
+            "\"maxPlayers\":10,",
+            "\"nethernetSignaling\":false,",
+            "\"gameplayTransport\":false,",
+            "\"acceptsGameClients\":false",
+            "}}"
+        ),
+        TARGET_GAME_VERSION,
+        TARGET_PROTOCOL_VERSION
+    )
 }
 
 fn write_response(
@@ -141,13 +164,11 @@ mod tests {
 
     #[test]
     fn status_json_is_explicit_about_missing_transport() {
-        let body = format!(
-            r#"{{"name":"NexoraRust","version":"{}","protocol":{},"players":0,"maxPlayers":10,"nethernetSignaling":false,"gameplayTransport":false,"acceptsGameClients":false}}"#,
-            TARGET_GAME_VERSION,
-            TARGET_PROTOCOL_VERSION
-        );
+        let body = status_json();
 
         assert!(body.contains("\"nethernetSignaling\":false"));
         assert!(body.contains("\"acceptsGameClients\":false"));
+        assert!(body.contains("\"version\":\"1.26.60\""));
+        assert!(body.contains("\"protocol\":2225"));
     }
 }
