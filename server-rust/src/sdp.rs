@@ -396,7 +396,7 @@ mod tests {
             verify_detached_fingerprints_jws(
                 &compact,
                 &fingerprints,
-                public_key_der.as_bytes()
+                public_key_der.as_bytes(),
             ),
             Ok(())
         );
