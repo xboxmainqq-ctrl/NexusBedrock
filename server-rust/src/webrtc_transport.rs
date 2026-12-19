@@ -1,25 +1,107 @@
-//! WebRTC peer-connection construction for the future NetherNet transport.
+//! WebRTC peer connections and NetherNet data-channel ingestion.
 //!
-//! This is deliberately not exposed as a working Bedrock endpoint yet.
-//! NetherNet signaling, identity verification, ICE gathering policy, and
-//! the two protocol-specific data channels must be completed before use.
+//! This module accepts the two named NetherNet data channels and applies the
+//! protocol framing layer. It deliberately stops before Bedrock packet
+//! dispatch: signaling, identity verification, and login are still required.
 
 use std::sync::Arc;
 
+use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::peer_connection::{
     PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
 };
 
+use crate::nethernet::{decode_unreliable, ReliableReassembler};
+
+const RELIABLE_CHANNEL: &str = "ReliableDataChannel";
+const UNRELIABLE_CHANNEL: &str = "UnreliableDataChannel";
+
 #[derive(Clone)]
 struct NexoraPeerEvents;
 
-impl PeerConnectionEventHandler for NexoraPeerEvents {}
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for NexoraPeerEvents {
+    async fn on_data_channel(&self, channel: Arc<dyn DataChannel>) {
+        tokio::spawn(async move {
+            let label = match channel.label().await {
+                Ok(label) => label,
+                Err(error) => {
+                    eprintln!("NetherNet: cannot read data-channel label: {error}");
+                    return;
+                }
+            };
+
+            let is_reliable = match label.as_str() {
+                RELIABLE_CHANNEL => true,
+                UNRELIABLE_CHANNEL => false,
+                _ => {
+                    eprintln!("NetherNet: rejecting unexpected data channel '{label}'");
+                    let _ = channel.close().await;
+                    return;
+                }
+            };
+
+            println!("NetherNet: {label} accepted; waiting for channel events");
+            let mut reliable = ReliableReassembler::default();
+
+            while let Some(event) = channel.poll().await {
+                match event {
+                    DataChannelEvent::OnOpen => {
+                        println!("NetherNet: {label} opened");
+                    }
+                    DataChannelEvent::OnMessage(message) => {
+                        if message.is_string {
+                            eprintln!("NetherNet: ignoring text message on {label}");
+                            continue;
+                        }
+
+                        let decoded = if is_reliable {
+                            reliable.push(message.data.as_ref())
+                        } else {
+                            decode_unreliable(message.data.as_ref()).map(Some)
+                        };
+
+                        match decoded {
+                            Ok(Some(batch)) => {
+                                println!(
+                                    "NetherNet: received complete {} batch ({} bytes)",
+                                    label,
+                                    batch.len()
+                                );
+                                // The next stage will pass this batch through the
+                                // negotiated compression and Bedrock packet codec.
+                            }
+                            Ok(None) => {}
+                            Err(error) => {
+                                eprintln!("NetherNet: invalid frame on {label}: {error}");
+                                if is_reliable {
+                                    reliable.reset();
+                                }
+                            }
+                        }
+                    }
+                    DataChannelEvent::OnError => {
+                        eprintln!("NetherNet: data-channel error on {label}");
+                    }
+                    DataChannelEvent::OnClosing => {
+                        println!("NetherNet: {label} is closing");
+                    }
+                    DataChannelEvent::OnClose => {
+                        println!("NetherNet: {label} closed");
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        });
+    }
+}
 
 /// Build a WebRTC peer connection bound to an ephemeral UDP port.
 ///
-/// The caller must run inside a Tokio runtime. This function only creates the
-/// WebRTC transport object; it does not accept an SDP offer or authenticate a
-/// Minecraft client.
+/// The caller must run inside a Tokio runtime. Incoming data channels are
+/// validated by label and their NetherNet framing is decoded. This function
+/// does not accept an SDP offer or authenticate a Minecraft client.
 pub async fn build_peer_connection(
 ) -> Result<impl PeerConnection, Box<dyn std::error::Error + Send + Sync>> {
     let configuration = RTCConfigurationBuilder::default().build();
