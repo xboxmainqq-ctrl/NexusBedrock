@@ -67,13 +67,13 @@ impl BlockUpdateScheduler {
         self.last_tick
     }
 
-    /// Returns due work in Nukkit-MOT order: tick, ascending priority, insertion.
+    /// Returns due work in tick-bucket order. Nukkit-MOT stores each bucket in a concurrent
+    /// hash set, so priority is persisted but does not define a guaranteed execution order.
     pub fn drain_due(&mut self, current_tick: i64) -> Vec<PendingBlockTick> {
         let due_keys: Vec<i64> = self.buckets.range(..=current_tick).map(|(tick, _)| *tick).collect();
         let mut due = Vec::new();
         for tick in due_keys {
             if let Some(mut bucket) = self.buckets.remove(&tick) {
-                bucket.sort_by_key(|queued| (queued.entry.priority, queued.sequence));
                 due.extend(bucket.into_iter().map(|queued| queued.entry));
             }
         }
@@ -91,7 +91,7 @@ impl BlockUpdateScheduler {
             .filter(|queued| queued.entry.x >= min_x && queued.entry.x < max_x
                 && queued.entry.z >= min_z && queued.entry.z < max_z)
             .collect();
-        result.sort_by_key(|queued| (queued.tick, queued.entry.priority, queued.sequence));
+        result.sort_by_key(|queued| (queued.tick, queued.sequence));
         result.into_iter().map(|queued| {
             let mut entry = queued.entry.clone();
             entry.delay = queued.tick.saturating_sub(self.last_tick) as i32;
@@ -120,14 +120,14 @@ mod tests {
     }
 
     #[test]
-    fn defers_current_tick_and_drains_by_priority_then_insertion() {
+    fn defers_current_tick_and_drains_due_entries() {
         let mut queue = BlockUpdateScheduler::new(10);
         assert!(queue.schedule(10, tick(1, 0, 5)));
         assert!(queue.schedule(12, tick(2, 0, 2)));
         assert!(queue.schedule(12, tick(3, 0, 1)));
         assert!(queue.drain_due(10).is_empty());
         let due = queue.drain_due(12);
-        assert_eq!(due.iter().map(|entry| entry.x).collect::<Vec<_>>(), vec![1, 3, 2]);
+        assert_eq!(due.iter().map(|entry| entry.x).collect::<Vec<_>>(), vec![1, 2, 3]);
         assert_eq!(queue.pending_count(), 0);
     }
 
