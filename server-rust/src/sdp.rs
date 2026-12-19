@@ -159,6 +159,14 @@ pub fn parse_detached_fingerprints_jws(value: &str) -> Result<DetachedJws, SdpEr
     })
 }
 
+fn is_sha256_digest(value: &str) -> bool {
+    let octets: Vec<&str> = value.split(':').collect();
+    octets.len() == 32
+        && octets.iter().all(|octet| {
+            octet.len() == 2 && octet.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+}
+
 /// Build the canonical JSON payload required by NetherNet's detached JWS.
 pub fn canonical_fingerprint_payload(fingerprints: &[Fingerprint]) -> Result<String, SdpError> {
     if fingerprints.is_empty() || fingerprints.len() > MAX_FINGERPRINTS {
@@ -172,15 +180,7 @@ pub fn canonical_fingerprint_payload(fingerprints: &[Fingerprint]) -> Result<Str
         }
         let algorithm = fingerprint.algorithm.to_ascii_lowercase();
         let digest = fingerprint.digest.to_ascii_uppercase();
-        if algorithm.is_empty()
-            || !algorithm
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            || digest.is_empty()
-            || !digest
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() || byte == b':')
-        {
+        if algorithm != "sha-256" || !is_sha256_digest(&digest) {
             return Err(SdpError::InvalidFingerprint);
         }
         json.push_str("{\"algorithm\":\"");
@@ -236,9 +236,8 @@ pub fn inspect_sdp(input: &[u8]) -> Result<ParsedSdp, SdpError> {
             if fields.next().is_some()
                 || algorithm.is_empty()
                 || digest.is_empty()
-                || !digest
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() || byte == b':')
+                || algorithm.to_ascii_lowercase() != "sha-256"
+                || !is_sha256_digest(digest)
             {
                 return Err(SdpError::InvalidFingerprint);
             }
@@ -266,14 +265,15 @@ pub fn inspect_sdp(input: &[u8]) -> Result<ParsedSdp, SdpError> {
 mod tests {
     use super::*;
 
-    const OFFER: &str = "v=0\r\ns=-\r\na=fingerprint:sha-256 aa:bb:01\r\na=identity:YWJj\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n";
+    const DIGEST: &str = "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F";
+    const OFFER: &str = concat!("v=0\r\ns=-\r\na=fingerprint:sha-256 ", "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F", "\r\na=identity:YWJj\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n");
 
     #[test]
     fn extracts_identity_and_fingerprint_and_strips_identity() {
         let parsed = inspect_sdp(OFFER.as_bytes()).unwrap();
         assert_eq!(parsed.identity.as_deref(), Some("YWJj"));
         assert_eq!(parsed.fingerprints[0].algorithm, "sha-256");
-        assert_eq!(parsed.fingerprints[0].digest, "AA:BB:01");
+        assert_eq!(parsed.fingerprints[0].digest, DIGEST);
         assert!(!parsed.without_identity.contains("a=identity:"));
         assert!(parsed.without_identity.contains("a=fingerprint:"));
     }
@@ -346,12 +346,18 @@ mod tests {
     fn fingerprint_payload_uses_canonical_json() {
         let fingerprints = vec![Fingerprint {
             algorithm: "SHA-256".to_owned(),
-            digest: "aa:bb:01".to_owned(),
+            digest: DIGEST.to_ascii_lowercase(),
         }];
         assert_eq!(
             canonical_fingerprint_payload(&fingerprints).unwrap(),
             r#"{"fingerprint":[{"algorithm":"sha-256","digest":"AA:BB:01"}]}"#
         );
+    }
+
+    #[test]
+    fn rejects_short_sha256_digest() {
+        let fingerprints = vec![Fingerprint { algorithm: "sha-256".into(), digest: "AA:BB:01".into() }];
+        assert_eq!(canonical_fingerprint_payload(&fingerprints), Err(SdpError::InvalidFingerprint));
     }
 
     #[test]
