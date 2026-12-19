@@ -1556,10 +1556,7 @@ mod tests {
         };
         save_actor_records(&database, -3, 5, 0, &[actor.clone()], true).unwrap();
 
-        let legacy = NbtValue::Compound(vec![(
-            "id".into(),
-            NbtValue::String("Pig".into()),
-        )]);
+        let legacy = NbtValue::Compound(vec![("id".into(), NbtValue::String("Pig".into()))]);
         let snapshot = ChunkColumnSnapshot {
             header: ChunkColumnHeader {
                 version: CURRENT_LEVEL_CHUNK_VERSION,
@@ -1575,24 +1572,12 @@ mod tests {
             legacy_entities: vec![legacy.clone()],
         };
 
-        save_chunk_column_snapshot(
-            &database,
-            -3,
-            5,
-            0,
-            -4,
-            19,
-            &snapshot,
-            |_, _| None,
-            true,
-        )
-        .unwrap();
+        save_chunk_column_snapshot(&database, -3, 5, 0, -4, 19, &snapshot, |_, _| None, true)
+            .unwrap();
 
         assert_eq!(load_actor_records(&database, -3, 5, 0).unwrap(), None);
         assert_eq!(
-            database
-                .get(&actor_record_key(&actor.storage_key))
-                .unwrap(),
+            database.get(&actor_record_key(&actor.storage_key)).unwrap(),
             None
         );
         assert_eq!(
