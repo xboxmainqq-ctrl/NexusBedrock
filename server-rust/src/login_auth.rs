@@ -164,10 +164,11 @@ pub fn verify_legacy_login(
     }
     let mut key = x5u_key(&chain[0])?;
     let first = verify_es384_jwt(&chain[0], &key, now_unix, None)?;
-    let mut xbox_authenticated = first
-        .next_key
-        .as_deref()
-        .is_some_and(|next| STANDARD.encode(next) == MOJANG_PUBLIC_KEY);
+    let xbox_authenticated = chain.len() == 3
+        && first
+            .next_key
+            .as_deref()
+            .is_some_and(|next| STANDARD.encode(next) == MOJANG_PUBLIC_KEY);
     if let Some(next) = first.next_key {
         key = next;
     }
@@ -264,6 +265,35 @@ mod tests {
             "localhost:19132"
         );
         assert_eq!(verified.client_public_key_der, der.as_bytes());
+    }
+
+    #[test]
+    fn one_token_chain_cannot_claim_xbox_authentication() {
+        let key = SigningKey::from_slice(&[11u8; 48]).unwrap();
+        let der = key.verifying_key().to_public_key_der().unwrap();
+        let encoded_key = STANDARD.encode(der.as_bytes());
+        let now = 1_900_000_000u64;
+        let chain = signed_token(
+            &key,
+            serde_json::json!({
+                "exp": now + 600,
+                "identityPublicKey": MOJANG_PUBLIC_KEY
+            }),
+            Some(("x5u", &encoded_key)),
+        );
+        let client_data = signed_token(
+            &key,
+            serde_json::json!({"exp": now + 600}),
+            None,
+        );
+        let request = LoginConnectionRequest {
+            certificate_chain: vec![chain],
+            authentication_type: 2,
+            multiplayer_token: String::new(),
+            client_data_token: client_data,
+        };
+        let verified = verify_legacy_login(&request, now).unwrap();
+        assert!(!verified.xbox_authenticated);
     }
 
     #[test]
