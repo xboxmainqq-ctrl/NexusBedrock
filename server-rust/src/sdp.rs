@@ -48,7 +48,10 @@ pub fn inspect_sdp(input: &[u8]) -> Result<ParsedSdp, SdpError> {
     }
 
     let text = std::str::from_utf8(input).map_err(|_| SdpError::InvalidUtf8)?;
-    if !text.lines().any(|line| line.trim_end_matches('\r') == "v=0") {
+    if !text
+        .lines()
+        .any(|line| line.trim_end_matches('\r') == "v=0")
+    {
         return Err(SdpError::MissingVersion);
     }
 
@@ -125,12 +128,18 @@ mod tests {
     #[test]
     fn rejects_duplicate_identity() {
         let input = format!("{OFFER}a=identity:ZGVm\r\n");
-        assert_eq!(inspect_sdp(input.as_bytes()), Err(SdpError::DuplicateIdentity));
+        assert_eq!(
+            inspect_sdp(input.as_bytes()),
+            Err(SdpError::DuplicateIdentity)
+        );
     }
 
     #[test]
     fn rejects_missing_fingerprint() {
-        assert_eq!(inspect_sdp(b"v=0\r\ns=-\r\n"), Err(SdpError::InvalidFingerprint));
+        assert_eq!(
+            inspect_sdp(b"v=0\r\ns=-\r\n"),
+            Err(SdpError::InvalidFingerprint)
+        );
     }
 
     #[test]
