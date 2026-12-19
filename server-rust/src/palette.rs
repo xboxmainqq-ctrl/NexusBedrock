@@ -283,6 +283,77 @@ pub enum PaletteSerializationError {
     Nbt(crate::nbt::NbtError),
 }
 
+
+/// Nukkit-MOT's runtime palette storage used by DATA_3D biome sections.
+/// Unlike sub-chunk disk palettes, this stores palette entries as little-endian u32 IDs.
+pub fn encode_runtime_storage(storage: &PalettedStorage) -> Vec<u8> {
+    let mut output = storage.encode_index_header(true);
+    for runtime_id in storage.palette() {
+        output.extend_from_slice(&runtime_id.to_le_bytes());
+    }
+    output
+}
+
+/// Decodes Nukkit-MOT's runtime palette storage and returns bytes consumed.
+pub fn decode_runtime_storage(bytes: &[u8]) -> Result<(PalettedStorage, usize), PaletteError> {
+    if bytes.is_empty() {
+        return Err(PaletteError::Truncated);
+    }
+    let header = bytes[0];
+    if header & 1 == 0 {
+        return Err(PaletteError::InvalidHeader);
+    }
+    let bits = header >> 1;
+    let version = match bits {
+        0 => BitArrayVersion::V0,
+        1 => BitArrayVersion::V1,
+        2 => BitArrayVersion::V2,
+        3 => BitArrayVersion::V3,
+        4 => BitArrayVersion::V4,
+        5 => BitArrayVersion::V5,
+        6 => BitArrayVersion::V6,
+        8 => BitArrayVersion::V8,
+        16 => BitArrayVersion::V16,
+        _ => return Err(PaletteError::InvalidHeader),
+    };
+    let word_count = version.words_for(SECTION_BLOCK_COUNT);
+    let words_end = 1usize
+        .checked_add(word_count.checked_mul(4).ok_or(PaletteError::InvalidWordCount)?)
+        .ok_or(PaletteError::InvalidWordCount)?;
+    let mut words = Vec::with_capacity(word_count);
+    for chunk in bytes.get(1..words_end).ok_or(PaletteError::Truncated)?.chunks_exact(4) {
+        words.push(u32::from_le_bytes(chunk.try_into().unwrap()));
+    }
+    let (palette_len, mut offset) = if version == BitArrayVersion::V0 {
+        (1usize, words_end)
+    } else {
+        let count = u32::from_le_bytes(
+            bytes.get(words_end..words_end + 4).ok_or(PaletteError::Truncated)?
+                .try_into().unwrap(),
+        ) as usize;
+        (count, words_end + 4)
+    };
+    if palette_len == 0 || palette_len > version.max_value() as usize + 1 {
+        return Err(PaletteError::InvalidPaletteLength);
+    }
+    let palette_end = offset
+        .checked_add(palette_len.checked_mul(4).ok_or(PaletteError::InvalidPaletteLength)?)
+        .ok_or(PaletteError::InvalidPaletteLength)?;
+    let palette_bytes = bytes.get(offset..palette_end).ok_or(PaletteError::Truncated)?;
+    let palette = palette_bytes
+        .chunks_exact(4)
+        .map(|entry| u32::from_le_bytes(entry.try_into().unwrap()))
+        .collect();
+    offset = palette_end;
+    let indices = PackedIndices::from_words(version, SECTION_BLOCK_COUNT, words)?;
+    for index in 0..SECTION_BLOCK_COUNT {
+        if indices.get(index)? as usize >= palette_len {
+            return Err(PaletteError::InvalidPaletteIndex);
+        }
+    }
+    Ok((PalettedStorage { palette, indices }, offset))
+}
+
 /// Decodes the persistent palette representation written by encode_disk_storage.
 /// The callback maps vanilla block-state NBT compounds to this process's runtime IDs.
 pub fn decode_disk_storage<F>(
