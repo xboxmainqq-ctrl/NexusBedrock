@@ -1151,6 +1151,26 @@ mod tests {
     }
 
     #[test]
+    fn data3d_copy_marker_matches_nukkit_header_mask() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let first = PalettedStorage::new(2);
+        let mut value = vec![0; 512];
+        value.extend_from_slice(&crate::palette::encode_runtime_storage(&first));
+        // Nukkit checks header >> 1 == 0x7f, so both 0xff and 0xfe
+        // are interpreted as COPY_LAST_MARKER.
+        value.push(0xfe);
+        database
+            .put(&chunk_key(3, -5, BedrockKeyType::Data3d), &value, true)
+            .unwrap();
+
+        let (_, sections) = load_chunk_data3d(&database, 3, -5, 0, 2)
+            .unwrap()
+            .expect("DATA_3D record");
+        assert_eq!(sections, vec![first.clone(), first]);
+    }
+
+    #[test]
     fn block_entities_roundtrip_as_concatenated_little_endian_nbt() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
