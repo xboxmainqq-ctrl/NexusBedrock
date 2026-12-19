@@ -26,7 +26,7 @@ impl std::fmt::Display for SubChunkError {
             }
             Self::InvalidVersion(version) => {
                 write!(formatter, "unsupported sub-chunk version {version}")
-            },
+            }
             Self::Truncated => formatter.write_str("sub-chunk value is truncated"),
             Self::Palette(error) => write!(formatter, "palette serialization failed: {error:?}"),
         }
