@@ -1607,16 +1607,7 @@ mod tests {
             .unwrap();
 
         assert!(matches!(
-            load_chunk_column_snapshot(
-                &database,
-                -1,
-                2,
-                0,
-                -4,
-                19,
-                |_, _| Some(0),
-                |_, _| 0,
-            ),
+            load_chunk_column_snapshot(&database, -1, 2, 0, -4, 19, |_, _| Some(0), |_, _| 0,),
             Err(WorldStorageError::UnsupportedChunkVersion(2))
         ));
     }
