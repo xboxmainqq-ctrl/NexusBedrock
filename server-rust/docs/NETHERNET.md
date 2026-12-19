@@ -95,3 +95,8 @@ validate the identity envelope, verify the GameServerToken JWT, verify the
 detached fingerprint JWS, or authorize a player. Signaling must remain
 disabled until those cryptographic checks and server-side identity signing
 are implemented.
+
+The SDP module also builds the canonical fingerprint JSON payload used as the
+detached JWS signing input. This is serialization only: signature verification
+still requires validating the GameServerToken, extracting its `cpk` key, and
+verifying the detached JWS with an explicitly supported algorithm.
