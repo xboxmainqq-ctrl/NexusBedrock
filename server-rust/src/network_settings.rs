@@ -47,11 +47,7 @@ impl NetworkSettings {
             NetworkCompressionAlgorithm::None => BatchCompressionAlgorithm::None,
         };
 
-        compression::encode_batch_with_algorithm(
-            payload,
-            self.compression_threshold,
-            algorithm,
-        )
+        compression::encode_batch_with_algorithm(payload, self.compression_threshold, algorithm)
     }
 
     /// Build packet 143. Numeric fields use Bedrock's little-endian wire order.
@@ -126,7 +122,10 @@ mod tests {
             ..NetworkSettings::default()
         };
         let batch = settings.encode_batch(b"plain").unwrap();
-        assert_eq!(batch, [compression::ALGORITHM_NONE, b'p', b'l', b'a', b'i', b'n']);
+        assert_eq!(
+            batch,
+            [compression::ALGORITHM_NONE, b'p', b'l', b'a', b'i', b'n']
+        );
     }
 
     #[test]
