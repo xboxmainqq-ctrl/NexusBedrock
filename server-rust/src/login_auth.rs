@@ -288,11 +288,7 @@ mod tests {
             }),
             Some(("x5u", &encoded_key)),
         );
-        let client_data = signed_token(
-            &key,
-            serde_json::json!({"exp": now + 600}),
-            None,
-        );
+        let client_data = signed_token(&key, serde_json::json!({"exp": now + 600}), None);
         let request = LoginConnectionRequest {
             certificate_chain: vec![chain],
             authentication_type: 2,
