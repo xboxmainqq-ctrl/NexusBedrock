@@ -4,40 +4,50 @@ An independent Minecraft Bedrock server implementation written in Rust.
 
 ## Status
 
-Early scaffold only. The current program builds and prints its startup
-information; it does **not** yet accept Bedrock clients or replace Nukkit MOT.
+Early development. The project currently contains protocol constants and
+unit-tested VarInt/packet framing primitives. It does **not** yet accept
+Minecraft clients and cannot replace Nukkit MOT.
 
-## Goals
+## Target
 
-- Bedrock client compatibility, targeting 1.26.60
-- Correct transport and packet handling
-- Player login and session management
-- Chunks, worlds, blocks, entities, and persistence
-- A documented extension/plugin API
+- Game version: Minecraft Bedrock 1.26.60
+- Protocol version: 2225
+- Required transport target: NetherNet over WebRTC
+
+Bedrock 1.26.60 deprecates the legacy RakNet connection path. The current
+implementation plan therefore prioritizes NetherNet rather than building a
+RakNet-only server.
 
 ## Build
 
 Requires Rust stable:
 
 ```sh
-cargo build --release
+cargo fmt --all -- --check
+cargo test --all-targets
 cargo run
 ```
 
-## Development principles
+## Current modules
 
-- Implement protocol behavior from documented and independently verified
-  specifications.
-- Add packet-level tests before claiming client compatibility.
-- Keep this server separate from the Android companion app in the parent
-  repository.
-- Do not use proprietary Minecraft source code.
+- `src/codec.rs`: dependency-free unsigned VarInt and packet framing primitives.
+- `src/server.rs`: target version/protocol constants and startup status.
+
+The codec does not yet implement Bedrock batch compression, encryption,
+login packets, or transport.
 
 ## Roadmap
 
 1. Reproducible build and CI
-2. Bedrock transport research and implementation
-3. Login handshake and protocol tests
-4. Minimal client join
-5. World and chunk delivery
-6. Gameplay systems
+2. VarInt and packet framing primitives (current)
+3. NetherNet HTTP signaling and WebRTC data channel
+4. Bedrock batch compression and encryption
+5. Login handshake and authenticated sessions
+6. Minimal client join, then worlds/chunks/gameplay
+
+## Development principles
+
+- Implement behavior from documented and independently verified specifications.
+- Add packet-level tests before claiming client compatibility.
+- Keep the server separate from the Android companion app in the parent repository.
+- Do not use proprietary Minecraft source code.
