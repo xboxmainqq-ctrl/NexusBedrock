@@ -805,6 +805,92 @@ pub fn delete_subchunk(
     Ok(())
 }
 
+
+/// A decoded sub-chunk together with the Y coordinate taken from its LevelDB key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredChunkSection {
+    pub section_y: i8,
+    pub layers: Vec<PalettedStorage>,
+}
+
+/// Decoded LevelDB column data. Biomes are either 3D palettes or legacy 2D IDs,
+/// matching Nukkit-MOT's preference for DATA_3D when it is present.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredChunkColumn {
+    pub header: ChunkColumnHeader,
+    pub sections: Vec<StoredChunkSection>,
+    pub height_map: [u16; 256],
+    pub biome_2d: Option<[u8; 256]>,
+    pub biome_3d: Option<Vec<PalettedStorage>>,
+    pub block_entities: Vec<NbtValue>,
+    /// Modern actor records are kept opaque so unknown entity NBT survives round-trips.
+    pub actor_records: Option<Vec<ActorRecord>>,
+    /// Legacy entity records are retained separately; the entity adapter decides which load.
+    pub legacy_entity_records: Vec<NbtValue>,
+}
+
+/// Loads the persisted parts of a complete Nukkit-MOT chunk column.
+///
+/// The section Y range comes from the dimension definition, not a hard-coded Overworld range.
+/// DATA_3D is preferred; DATA_2D is used only when no 3D biome record is available.
+pub fn load_chunk_column<F, L>(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    section_y_range: RangeInclusive<i8>,
+    mut runtime_for_state: F,
+    mut runtime_for_legacy: L,
+) -> Result<Option<StoredChunkColumn>, WorldStorageError>
+where
+    F: FnMut(usize, &NbtValue) -> Option<u32>,
+    L: FnMut(u16, u8) -> u32,
+{
+    let Some(header) = load_chunk_column_header(database, chunk_x, chunk_z, dimension_id)? else {
+        return Ok(None);
+    };
+
+    let mut sections = Vec::new();
+    for section_y in section_y_range.clone() {
+        if let Some((_, layers)) = load_subchunk_compatible(
+            database,
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            section_y,
+            &mut runtime_for_state,
+            &mut runtime_for_legacy,
+        )? {
+            sections.push(StoredChunkSection { section_y, layers });
+        }
+    }
+
+    let section_count = section_y_range.count();
+    let (height_map, biome_2d, biome_3d) =
+        match load_chunk_data3d(database, chunk_x, chunk_z, dimension_id, section_count)? {
+            Some((height_map, biome_sections)) => (height_map, None, Some(biome_sections)),
+            None => match load_chunk_data2d(database, chunk_x, chunk_z, dimension_id)? {
+                Some((height_map, biome_ids)) => (height_map, Some(biome_ids), None),
+                None => ( [0; 256], Some([0; 256]), None ),
+            },
+        };
+
+    let block_entities = load_block_entities(database, chunk_x, chunk_z, dimension_id)?;
+    let actor_records = load_actor_records(database, chunk_x, chunk_z, dimension_id)?;
+    let legacy_entity_records = load_legacy_entities(database, chunk_x, chunk_z, dimension_id)?;
+
+    Ok(Some(StoredChunkColumn {
+        header,
+        sections,
+        height_map,
+        biome_2d,
+        biome_3d,
+        block_entities,
+        actor_records,
+        legacy_entity_records,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
