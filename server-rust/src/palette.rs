@@ -466,6 +466,28 @@ mod tests {
     use crate::nbt::NbtValue;
 
     #[test]
+    fn runtime_storage_roundtrips_little_endian_palette_ids() {
+        let mut storage = PalettedStorage::new(0);
+        storage.set(0, 3).unwrap();
+        storage.set(4095, 0x1234).unwrap();
+        let encoded = encode_runtime_storage(&storage);
+        assert_eq!(encoded[0] & 1, 1);
+        let (decoded, consumed) = decode_runtime_storage(&encoded).unwrap();
+        assert_eq!(consumed, encoded.len());
+        assert_eq!(decoded.get(0).unwrap(), 3);
+        assert_eq!(decoded.get(4095).unwrap(), 0x1234);
+        assert_eq!(decoded, storage);
+    }
+
+    #[test]
+    fn runtime_storage_rejects_disk_palette_header() {
+        assert_eq!(
+            decode_runtime_storage(&[0]).unwrap_err(),
+            PaletteError::InvalidHeader
+        );
+    }
+
+    #[test]
     fn disk_storage_writes_palette_length_and_empty_named_nbt_roots() {
         let mut storage = PalettedStorage::new(0);
         storage.set(7, 42).unwrap();
