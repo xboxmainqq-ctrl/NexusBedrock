@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use serde::Deserialize;
 
@@ -40,6 +40,8 @@ pub enum SdpError {
     InvalidIdentityJson,
     InvalidIdentityProtocol,
     InvalidAssertionJson,
+    InvalidDetachedJws,
+    UnsupportedJwsAlgorithm,
 }
 
 impl fmt::Display for SdpError {
@@ -110,6 +112,50 @@ pub fn parse_client_identity(encoded: &str) -> Result<ClientIdentity, SdpError> 
         fingerprints_jws: assertion.fingerprints,
     })
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DetachedJws {
+    pub algorithm: String,
+    pub signature: Vec<u8>,
+}
+
+/// Parse compact detached JWS syntax and its protected header. This is not
+/// signature verification; that requires the authenticated cpk public key.
+pub fn parse_detached_fingerprints_jws(value: &str) -> Result<DetachedJws, SdpError> {
+    if value.len() > 16 * 1024 {
+        return Err(SdpError::InvalidDetachedJws);
+    }
+    let mut parts = value.split('.');
+    let header_part = parts.next().ok_or(SdpError::InvalidDetachedJws)?;
+    let payload_part = parts.next().ok_or(SdpError::InvalidDetachedJws)?;
+    let signature_part = parts.next().ok_or(SdpError::InvalidDetachedJws)?;
+    if parts.next().is_some() || header_part.is_empty() || !payload_part.is_empty()
+        || signature_part.is_empty()
+    {
+        return Err(SdpError::InvalidDetachedJws);
+    }
+    let header_bytes = URL_SAFE_NO_PAD.decode(header_part)
+        .map_err(|_| SdpError::InvalidDetachedJws)?;
+    if header_bytes.len() > 1024 {
+        return Err(SdpError::InvalidDetachedJws);
+    }
+    let header: serde_json::Value = serde_json::from_slice(&header_bytes)
+        .map_err(|_| SdpError::InvalidDetachedJws)?;
+    let algorithm = header.get("alg").and_then(|v| v.as_str())
+        .ok_or(SdpError::InvalidDetachedJws)?;
+    if algorithm != "ES384" {
+        return Err(SdpError::UnsupportedJwsAlgorithm);
+    }
+    if header.get("crit").is_some() || header.get("b64").is_some_and(|v| v == false) {
+        return Err(SdpError::InvalidDetachedJws);
+    }
+    let signature = URL_SAFE_NO_PAD.decode(signature_part)
+        .map_err(|_| SdpError::InvalidDetachedJws)?;
+    if signature.len() != 96 {
+        return Err(SdpError::InvalidDetachedJws);
+    }
+    Ok(DetachedJws { algorithm: algorithm.to_owned(), signature })
+}
+
 /// Build the canonical JSON payload required by NetherNet's detached JWS.
 pub fn canonical_fingerprint_payload(fingerprints: &[Fingerprint]) -> Result<String, SdpError> {
     if fingerprints.is_empty() || fingerprints.len() > MAX_FINGERPRINTS {
