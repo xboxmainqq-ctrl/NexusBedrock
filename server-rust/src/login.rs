@@ -311,10 +311,7 @@ mod tests {
     fn rejects_non_string_multiplayer_token() {
         let json = br#"{"Certificate":{"chain":["legacy.jwt"]},"Token":7}"#;
         assert_eq!(
-            parse_connection_request(&connection_request(
-                json,
-                b"header.payload.signature"
-            )),
+            parse_connection_request(&connection_request(json, b"header.payload.signature")),
             Err(LoginRequestError::InvalidMultiplayerToken)
         );
     }
