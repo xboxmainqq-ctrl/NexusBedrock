@@ -308,7 +308,6 @@ mod tests {
     use super::*;
     use crate::nbt::NbtValue;
 
-
     #[test]
     fn disk_storage_writes_palette_length_and_empty_named_nbt_roots() {
         let mut storage = PalettedStorage::new(0);
