@@ -1208,6 +1208,19 @@ mod tests {
     }
 
     #[test]
+    fn saving_chunk_metadata_preserves_legacy_block_extra_data() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let key = chunk_key(4, -7, BedrockKeyType::BlockExtraData);
+        let value = [1, 2, 3, 4, 5, 6];
+        database.put(&key, &value, true).unwrap();
+
+        save_chunk_metadata(&database, 4, -7, 0, ChunkState::Finished, true).unwrap();
+
+        assert_eq!(database.get(&key).unwrap().as_deref(), Some(&value[..]));
+    }
+
+    #[test]
     fn saves_and_loads_nukkit_chunk_metadata_atomically() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
