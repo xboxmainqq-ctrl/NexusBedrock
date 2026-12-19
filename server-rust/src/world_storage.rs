@@ -31,7 +31,7 @@ impl std::fmt::Display for WorldStorageError {
             Self::Database(error) => write!(formatter, "world database error: {error}"),
             Self::InvalidData2dLength(length) => {
                 write!(formatter, "invalid DATA_2D length: {length}")
-            },
+            }
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
             Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
             Self::Nbt(error) => write!(formatter, "block entity NBT error: {error}"),
