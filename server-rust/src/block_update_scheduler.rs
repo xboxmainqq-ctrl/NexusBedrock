@@ -1,0 +1,162 @@
+//! Nukkit-MOT scheduled block update queue semantics.
+//!
+//! The queue is ordered by absolute world tick, then priority, then insertion order.
+//! Duplicate identity is position + block state (delay and priority do not participate).
+use crate::block_ticks::PendingBlockTick;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq)]
+struct QueuedTick {
+    tick: i64,
+    sequence: u64,
+    entry: PendingBlockTick,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BlockUpdateScheduler {
+    last_tick: i64,
+    next_sequence: u64,
+    buckets: BTreeMap<i64, Vec<QueuedTick>>,
+}
+
+impl BlockUpdateScheduler {
+    pub fn new(current_tick: i64) -> Self {
+        Self { last_tick: current_tick, next_sequence: 0, buckets: BTreeMap::new() }
+    }
+
+    /// Schedules an entry at an absolute world tick. Like Nukkit-MOT, updates
+    /// requested for the current/past tick are deferred until at least next tick.
+    pub fn schedule(&mut self, absolute_tick: i64, entry: PendingBlockTick) -> bool {
+        if self.contains(&entry) {
+            return false;
+        }
+        let tick = absolute_tick.max(self.last_tick.saturating_add(1));
+        let queued = QueuedTick { tick, sequence: self.next_sequence, entry };
+        self.next_sequence = self.next_sequence.wrapping_add(1);
+        self.buckets.entry(tick).or_default().push(queued);
+        true
+    }
+
+    /// Restores a persisted relative delay against the supplied current world tick.
+    pub fn restore(&mut self, current_tick: i64, entry: PendingBlockTick) -> bool {
+        let absolute_tick = current_tick.saturating_add(i64::from(entry.delay));
+        self.schedule(absolute_tick, entry)
+    }
+
+    pub fn contains(&self, entry: &PendingBlockTick) -> bool {
+        self.buckets.values().flatten().any(|queued| same_identity(&queued.entry, entry))
+    }
+
+    pub fn cancel(&mut self, entry: &PendingBlockTick) -> bool {
+        let mut removed = false;
+        self.buckets.retain(|_, bucket| {
+            if let Some(index) = bucket.iter().position(|queued| same_identity(&queued.entry, entry)) {
+                bucket.remove(index);
+                removed = true;
+            }
+            !bucket.is_empty()
+        });
+        removed
+    }
+
+    pub fn pending_count(&self) -> usize {
+        self.buckets.values().map(Vec::len).sum()
+    }
+
+    pub fn last_tick(&self) -> i64 {
+        self.last_tick
+    }
+
+    /// Returns due work in Nukkit-MOT order: tick, ascending priority, insertion.
+    pub fn drain_due(&mut self, current_tick: i64) -> Vec<PendingBlockTick> {
+        let due_keys: Vec<i64> = self.buckets.range(..=current_tick).map(|(tick, _)| *tick).collect();
+        let mut due = Vec::new();
+        for tick in due_keys {
+            if let Some(mut bucket) = self.buckets.remove(&tick) {
+                bucket.sort_by_key(|queued| (queued.entry.priority, queued.sequence));
+                due.extend(bucket.into_iter().map(|queued| queued.entry));
+            }
+        }
+        self.last_tick = current_tick;
+        due
+    }
+
+    /// Returns the pending ticks in the Nukkit-MOT chunk-save area (chunk plus 2 blocks).
+    pub fn pending_for_chunk(&self, chunk_x: i32, chunk_z: i32) -> Vec<PendingBlockTick> {
+        let min_x = (chunk_x << 4) - 2;
+        let max_x = min_x + 18;
+        let min_z = (chunk_z << 4) - 2;
+        let max_z = min_z + 18;
+        let mut result: Vec<&QueuedTick> = self.buckets.values().flatten()
+            .filter(|queued| queued.entry.x >= min_x && queued.entry.x < max_x
+                && queued.entry.z >= min_z && queued.entry.z < max_z)
+            .collect();
+        result.sort_by_key(|queued| (queued.tick, queued.entry.priority, queued.sequence));
+        result.into_iter().map(|queued| {
+            let mut entry = queued.entry.clone();
+            entry.delay = queued.tick.saturating_sub(self.last_tick) as i32;
+            entry
+        }).collect()
+    }
+}
+
+fn same_identity(left: &PendingBlockTick, right: &PendingBlockTick) -> bool {
+    left.x == right.x && left.y == right.y && left.z == right.z
+        && left.block_state == right.block_state
+        && left.legacy_tile_id == right.legacy_tile_id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nbt::NbtValue;
+
+    fn tick(x: i32, delay: i32, priority: i32) -> PendingBlockTick {
+        PendingBlockTick {
+            x, y: 64, z: 0, delay, priority,
+            block_state: Some(NbtValue::Compound(vec![("name".into(), NbtValue::String("minecraft:fire".into()))])),
+            legacy_tile_id: None,
+        }
+    }
+
+    #[test]
+    fn defers_current_tick_and_drains_by_priority_then_insertion() {
+        let mut queue = BlockUpdateScheduler::new(10);
+        assert!(queue.schedule(10, tick(1, 0, 5)));
+        assert!(queue.schedule(12, tick(2, 0, 2)));
+        assert!(queue.schedule(12, tick(3, 0, 1)));
+        assert!(queue.drain_due(10).is_empty());
+        let due = queue.drain_due(12);
+        assert_eq!(due.iter().map(|entry| entry.x).collect::<Vec<_>>(), vec![1, 3, 2]);
+        assert_eq!(queue.pending_count(), 0);
+    }
+
+    #[test]
+    fn deduplicates_by_position_and_block_state_not_time_or_priority() {
+        let mut queue = BlockUpdateScheduler::new(0);
+        assert!(queue.schedule(5, tick(7, 0, 0)));
+        assert!(!queue.schedule(20, tick(7, 99, 4)));
+        assert_eq!(queue.pending_count(), 1);
+    }
+
+    #[test]
+    fn cancel_removes_pending_identity() {
+        let mut queue = BlockUpdateScheduler::new(0);
+        let entry = tick(4, 0, 0);
+        queue.schedule(5, entry.clone());
+        assert!(queue.cancel(&entry));
+        assert!(!queue.cancel(&entry));
+        assert_eq!(queue.pending_count(), 0);
+    }
+
+    #[test]
+    fn restore_applies_relative_delay_and_chunk_snapshot_margin() {
+        let mut queue = BlockUpdateScheduler::new(100);
+        queue.restore(100, tick(14, 5, 0));
+        queue.restore(100, tick(40, 5, 0));
+        let snapshot = queue.pending_for_chunk(1, 0);
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(snapshot[0].x, 14);
+        assert_eq!(snapshot[0].delay, 5);
+    }
+}
