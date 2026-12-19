@@ -393,16 +393,24 @@ mod tests {
         );
 
         assert_eq!(
-            verify_detached_fingerprints_jws(&compact, &fingerprints, public_key_der.as_bytes()),
+            verify_detached_fingerprints_jws(
+                &compact,
+                &fingerprints,
+                public_key_der.as_bytes()
+            ),
             Ok(())
         );
 
         let changed = vec![Fingerprint {
             algorithm: "sha-256".to_owned(),
-            digest: "FF:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F".to_owned(),
+            digest: format!("FF:{}", &DIGEST[3..]),
         }];
         assert_eq!(
-            verify_detached_fingerprints_jws(&compact, &changed, public_key_der.as_bytes()),
+            verify_detached_fingerprints_jws(
+                &compact,
+                &changed,
+                public_key_der.as_bytes()
+            ),
             Err(SdpError::InvalidSignature)
         );
     }
