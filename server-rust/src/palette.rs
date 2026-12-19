@@ -325,9 +325,16 @@ mod tests {
 
         let encoded = encode_disk_storage(&storage, encode_state).unwrap();
         assert_eq!(encoded[0], (BitArrayVersion::V1.bits() << 1));
-        assert_eq!(&encoded[5..9], &2u32.to_le_bytes());
-        assert_eq!(&encoded[9..12], &[10, 0, 0]);
-        assert_eq!(encoded[encoded.len() - 3..], [10, 0, 0]);
+        let palette_len_offset = 1 + BitArrayVersion::V1.words_for(SECTION_BLOCK_COUNT) * 4;
+        assert_eq!(
+            &encoded[palette_len_offset..palette_len_offset + 4],
+            &2u32.to_le_bytes()
+        );
+        assert_eq!(
+            &encoded[palette_len_offset + 4..palette_len_offset + 7],
+            &[10, 0, 0]
+        );
+        assert_eq!(encoded.last(), Some(&0));
     }
 
     #[test]
