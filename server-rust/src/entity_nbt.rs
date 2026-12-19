@@ -386,6 +386,112 @@ fn set(fields: &mut Vec<(String, NbtValue)>, name: &str, value: NbtValue) {
     }
 }
 
+/// Result of applying Nukkit-MOT's modern-actor/legacy-entity fallback rules.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntityLoadSnapshot {
+    /// NBT compounds that can be instantiated as live Nukkit entities.
+    pub loadable_entities: Vec<NbtValue>,
+    /// Modern actor records that must be preserved byte-for-byte.
+    pub preserved_actors: Vec<crate::world_storage::ActorRecord>,
+}
+
+/// Decodes and normalizes persisted entities using Nukkit-MOT's EntitySerializer rules.
+///
+/// When modern actor storage is absent, only valid legacy entities are loaded.
+/// When modern storage exists, un-loadable or malformed actor records are retained
+/// byte-for-byte. If modern storage yields no loadable entities, valid legacy records
+/// are used as a fallback while preserved modern actor records remain attached.
+pub fn prepare_chunk_entities<C, I, B>(
+    actor_records: Option<Vec<crate::world_storage::ActorRecord>>,
+    legacy_entities: &[NbtValue],
+    mut can_create_entity: C,
+    mut identifier_to_nukkit_id: I,
+    mut resolve_block_state: B,
+) -> EntityLoadSnapshot
+where
+    C: FnMut(&str) -> bool,
+    I: FnMut(&str) -> Option<String>,
+    B: FnMut(&NbtValue) -> Option<(i32, i32)>,
+{
+    let Some(actor_records) = actor_records else {
+        return EntityLoadSnapshot {
+            loadable_entities: normalize_legacy_entities(
+                legacy_entities,
+                &mut can_create_entity,
+                &mut identifier_to_nukkit_id,
+                &mut resolve_block_state,
+            ),
+            preserved_actors: Vec::new(),
+        };
+    };
+
+    let mut loadable_entities = Vec::new();
+    let mut preserved_actors = Vec::new();
+    for record in actor_records {
+        let decoded = crate::nbt::decode_root(&record.raw_nbt);
+        let Ok((_, mut nbt)) = decoded else {
+            preserved_actors.push(record);
+            continue;
+        };
+
+        match normalize_for_nukkit_load(
+            &mut nbt,
+            &mut can_create_entity,
+            &mut identifier_to_nukkit_id,
+            &mut resolve_block_state,
+        ) {
+            EntityNbtLoadStatus::Loadable => loadable_entities.push(nbt),
+            EntityNbtLoadStatus::PreserveOnly | EntityNbtLoadStatus::Invalid => {
+                preserved_actors.push(record);
+            }
+        }
+    }
+
+    if loadable_entities.is_empty() {
+        let legacy_loadable = normalize_legacy_entities(
+            legacy_entities,
+            &mut can_create_entity,
+            &mut identifier_to_nukkit_id,
+            &mut resolve_block_state,
+        );
+        if !legacy_loadable.is_empty() {
+            loadable_entities = legacy_loadable;
+        }
+    }
+
+    EntityLoadSnapshot {
+        loadable_entities,
+        preserved_actors,
+    }
+}
+
+fn normalize_legacy_entities<C, I, B>(
+    entities: &[NbtValue],
+    can_create_entity: &mut C,
+    identifier_to_nukkit_id: &mut I,
+    resolve_block_state: &mut B,
+) -> Vec<NbtValue>
+where
+    C: FnMut(&str) -> bool,
+    I: FnMut(&str) -> Option<String>,
+    B: FnMut(&NbtValue) -> Option<(i32, i32)>,
+{
+    let mut loadable = Vec::new();
+    for entity in entities {
+        let mut entity = entity.clone();
+        if normalize_for_nukkit_load(
+            &mut entity,
+            can_create_entity,
+            identifier_to_nukkit_id,
+            resolve_block_state,
+        ) == EntityNbtLoadStatus::Loadable
+        {
+            loadable.push(entity);
+        }
+    }
+    loadable
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,6 +625,69 @@ mod tests {
         assert_eq!(get(&fields, "Health"), Some(&NbtValue::Short(5)));
         assert_eq!(get(&fields, "Age"), Some(&NbtValue::Short(0)));
         assert_eq!(get(&fields, "PickupDelay"), Some(&NbtValue::Short(0)));
+    }
+
+    #[test]
+    fn loads_modern_actor_nbt_and_preserves_unloadable_records() {
+        let loadable = crate::nbt::encode_root("", &base_entity("Pig")).unwrap();
+        let preserved = vec![0xde, 0xad, 0xbe, 0xef];
+        let records = vec![
+            crate::world_storage::ActorRecord {
+                storage_key: [1; 8],
+                raw_nbt: loadable,
+            },
+            crate::world_storage::ActorRecord {
+                storage_key: [2; 8],
+                raw_nbt: preserved.clone(),
+            },
+        ];
+
+        let result = prepare_chunk_entities(
+            Some(records),
+            &[],
+            |id| id == "Pig",
+            |_| None,
+            |_| None,
+        );
+        assert_eq!(result.loadable_entities, vec![base_entity("Pig")]);
+        assert_eq!(result.preserved_actors.len(), 1);
+        assert_eq!(result.preserved_actors[0].storage_key, [2; 8]);
+        assert_eq!(result.preserved_actors[0].raw_nbt, preserved);
+    }
+
+    #[test]
+    fn falls_back_to_legacy_entities_when_modern_records_are_not_loadable() {
+        let modern = crate::nbt::encode_root("", &base_entity("removed:plugin_entity")).unwrap();
+        let modern_record = crate::world_storage::ActorRecord {
+            storage_key: [9; 8],
+            raw_nbt: modern,
+        };
+        let legacy = base_entity("Pig");
+
+        let result = prepare_chunk_entities(
+            Some(vec![modern_record]),
+            std::slice::from_ref(&legacy),
+            |id| id == "Pig",
+            |_| None,
+            |_| None,
+        );
+        assert_eq!(result.loadable_entities, vec![legacy]);
+        assert_eq!(result.preserved_actors.len(), 1);
+        assert_eq!(result.preserved_actors[0].storage_key, [9; 8]);
+    }
+
+    #[test]
+    fn uses_legacy_entities_when_modern_storage_is_absent() {
+        let legacy = base_entity("Pig");
+        let result = prepare_chunk_entities(
+            None,
+            std::slice::from_ref(&legacy),
+            |id| id == "Pig",
+            |_| None,
+            |_| None,
+        );
+        assert_eq!(result.loadable_entities, vec![legacy]);
+        assert!(result.preserved_actors.is_empty());
     }
 
     #[test]
