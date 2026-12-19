@@ -1851,11 +1851,17 @@ mod tests {
                 delay: 24,
                 priority: 2,
                 block_state: Some(NbtValue::Compound(vec![
-                    ("name".into(), NbtValue::String("minecraft:redstone_wire".into())),
-                    ("states".into(), NbtValue::Compound(vec![(
-                        "redstone_north".into(),
-                        NbtValue::String("side".into()),
-                    )])),
+                    (
+                        "name".into(),
+                        NbtValue::String("minecraft:redstone_wire".into()),
+                    ),
+                    (
+                        "states".into(),
+                        NbtValue::Compound(vec![(
+                            "redstone_north".into(),
+                            NbtValue::String("side".into()),
+                        )]),
+                    ),
                 ])),
                 legacy_tile_id: None,
             }]),
