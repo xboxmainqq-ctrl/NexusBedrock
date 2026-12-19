@@ -1,12 +1,12 @@
 //! NexoraRust — an independent Bedrock server implementation.
 
 mod auth;
-mod codec;
 mod chunk;
+mod codec;
 mod compression;
+mod leveldb;
 mod login;
 mod login_auth;
-mod leveldb;
 mod nethernet;
 mod network_settings;
 mod sdp;
