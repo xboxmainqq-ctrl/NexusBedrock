@@ -1150,7 +1150,45 @@ mod tests {
     }
 
     #[test]
-    fn saves_and_loads_nukkit_chunk_metadata_atomically() {
+        #[test]
+    fn chunk_column_loader_applies_legacy_block_extra_data_to_second_layer() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        save_chunk_metadata(&database, 6, -2, 0, ChunkState::Finished, true).unwrap();
+
+        let layers = vec![PalettedStorage::new(0), PalettedStorage::new(0)];
+        save_subchunk(&database, 6, -2, 0, 0, &layers, |_, id| state(id), true).unwrap();
+
+        let x = 2i32;
+        let z = 3i32;
+        let y = 4i32;
+        let packed_position = x | (z << 4) | ((y & 0xff) << 9);
+        let full_block = 5u16 | (3u16 << 8);
+        let mut extra = Vec::new();
+        extra.extend_from_slice(&1i32.to_le_bytes());
+        extra.extend_from_slice(&packed_position.to_le_bytes());
+        extra.extend_from_slice(&full_block.to_le_bytes());
+        let extra_key = chunk_key(6, -2, BedrockKeyType::BlockExtraData);
+        database.put(&extra_key, &extra, true).unwrap();
+
+        let column = load_chunk_column_snapshot(
+            &database,
+            6,
+            -2,
+            0,
+            0,
+            0,
+            |_, _| Some(0),
+            |id, data| u32::from(id) * 16 + u32::from(data),
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(column.subchunks[&0][0].get(2 * 256 + 3 * 16 + 4).unwrap(), 0);
+        assert_eq!(column.subchunks[&0][1].get(2 * 256 + 3 * 16 + 4).unwrap(), 83);
+    }
+
+fn saves_and_loads_nukkit_chunk_metadata_atomically() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
         save_chunk_metadata(&database, -3, 8, 0, ChunkState::Populated, true)
