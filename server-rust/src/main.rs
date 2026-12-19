@@ -2,6 +2,7 @@
 
 mod auth;
 mod codec;
+mod chunk;
 mod compression;
 mod login;
 mod login_auth;
@@ -14,6 +15,7 @@ mod sessions;
 mod signaling;
 mod status;
 mod webrtc_transport;
+mod world;
 
 #[tokio::main]
 async fn main() {
