@@ -216,7 +216,6 @@ pub fn load_chunk_data2d(
     Ok(Some((height_map, biome_ids)))
 }
 
-
 /// Nukkit-MOT's DATA_3D copy-last marker (0x7f shifted left, plus runtime flag).
 const DATA_3D_COPY_LAST_MARKER: u8 = 0xff;
 
@@ -305,7 +304,9 @@ pub fn load_chunk_data3d(
         let (storage, consumed) = crate::palette::decode_runtime_storage(&value[offset..])
             .map_err(|error| WorldStorageError::Palette(format!("{error:?}")))?;
         if consumed == 0 {
-            return Err(WorldStorageError::Palette("zero-length biome palette".into()));
+            return Err(WorldStorageError::Palette(
+                "zero-length biome palette".into(),
+            ));
         }
         sections.push(storage);
         offset += consumed;
@@ -639,8 +640,7 @@ mod tests {
         let mut desert = PalettedStorage::new(1);
         desert.set(0, 4).unwrap();
         let biomes = vec![plains.clone(), plains, desert.clone(), desert];
-        save_chunk_data3d(&database, -7, 5, 0, &heights, &biomes, true)
-            .expect("save DATA_3D");
+        save_chunk_data3d(&database, -7, 5, 0, &heights, &biomes, true).expect("save DATA_3D");
         let (loaded_heights, loaded_biomes) =
             load_chunk_data3d(&database, -7, 5, 0, 4).unwrap().unwrap();
         assert_eq!(loaded_heights, heights);
