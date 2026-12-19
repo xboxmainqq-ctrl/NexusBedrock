@@ -54,7 +54,9 @@ pub fn canonical_fingerprint_payload(fingerprints: &[Fingerprint]) -> Result<Str
         let algorithm = fingerprint.algorithm.to_ascii_lowercase();
         let digest = fingerprint.digest.to_ascii_uppercase();
         if algorithm.is_empty()
-            || !algorithm.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            || !algorithm
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
             || digest.is_empty()
             || !digest
                 .bytes()
