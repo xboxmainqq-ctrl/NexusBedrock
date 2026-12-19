@@ -206,18 +206,18 @@ mod tests {
         let mut first = tick(7, 0, 0);
         first.block_state = Some(NbtValue::Compound(vec![
             ("name".into(), NbtValue::String("minecraft:fire".into())),
-            ("states".into(), NbtValue::Compound(vec![(
-                "age".into(),
-                NbtValue::Int(1),
-            )])),
+            (
+                "states".into(),
+                NbtValue::Compound(vec![("age".into(), NbtValue::Int(1))]),
+            ),
         ]));
         let mut second = tick(7, 20, 3);
         second.block_state = Some(NbtValue::Compound(vec![
             ("name".into(), NbtValue::String("minecraft:fire".into())),
-            ("states".into(), NbtValue::Compound(vec![(
-                "age".into(),
-                NbtValue::Int(2),
-            )])),
+            (
+                "states".into(),
+                NbtValue::Compound(vec![("age".into(), NbtValue::Int(2))]),
+            ),
         ]));
         assert!(queue.schedule(5, first));
         assert!(!queue.schedule(20, second));
