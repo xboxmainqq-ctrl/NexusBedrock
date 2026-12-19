@@ -1293,4 +1293,130 @@ mod tests {
             Some(raw)
         );
     }
+    #[test]
+    fn loads_complete_chunk_column_and_prefers_3d_biomes() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        save_chunk_metadata(&database, -2, 5, 0, ChunkState::Finished, true)
+            .expect("save metadata");
+
+        let mut block_layer = PalettedStorage::new(0);
+        block_layer.set(17, 1).unwrap();
+        save_subchunk(
+            &database,
+            -2,
+            5,
+            0,
+            -1,
+            &[block_layer],
+            |_, id| state(id),
+            true,
+        )
+        .expect("save subchunk");
+
+        let mut height_map_3d = [0u16; 256];
+        height_map_3d[3] = 77;
+        let biome_section_a = PalettedStorage::new(4);
+        let mut biome_section_b = PalettedStorage::new(7);
+        biome_section_b.set(12, 8).unwrap();
+        save_chunk_data3d(
+            &database,
+            -2,
+            5,
+            0,
+            &height_map_3d,
+            &[biome_section_a.clone(), biome_section_b.clone()],
+            true,
+        )
+        .expect("save DATA_3D");
+
+        let mut height_map_2d = [0u16; 256];
+        height_map_2d[3] = 11;
+        save_chunk_data2d(
+            &database,
+            -2,
+            5,
+            0,
+            &height_map_2d,
+            &[2; 256],
+            true,
+        )
+        .expect("save fallback DATA_2D");
+
+        let block_entities = vec![NbtValue::Compound(vec![(
+            "id".into(),
+            NbtValue::String("Chest".into()),
+        )])];
+        save_block_entities(&database, -2, 5, 0, &block_entities, true)
+            .expect("save block entities");
+
+        let actor = ActorRecord {
+            storage_key: actor_key_from_unique_id(123),
+            raw_nbt: vec![10, 0, 0, 0, 42],
+        };
+        save_actor_records(&database, -2, 5, 0, &[actor.clone()], true)
+            .expect("save modern actor");
+        let legacy_entities = vec![NbtValue::Compound(vec![(
+            "id".into(),
+            NbtValue::String("minecraft:pig".into()),
+        )])];
+        save_legacy_entities(&database, -2, 5, 0, &legacy_entities, true)
+            .expect("save legacy entities");
+
+        let loaded = load_chunk_column(
+            &database,
+            -2,
+            5,
+            0,
+            -1..=0,
+            |_, _| Some(1),
+            |id, data| u32::from(id) * 16 + u32::from(data),
+        )
+        .expect("load column")
+        .expect("column exists");
+
+        assert_eq!(loaded.header.version, CURRENT_LEVEL_CHUNK_VERSION);
+        assert_eq!(loaded.header.state, ChunkState::Finished);
+        assert_eq!(loaded.sections.len(), 1);
+        assert_eq!(loaded.sections[0].section_y, -1);
+        assert_eq!(loaded.sections[0].layers.len(), 2);
+        assert_eq!(loaded.height_map, height_map_3d);
+        assert_eq!(loaded.biome_2d, None);
+        assert_eq!(loaded.biome_3d, Some(vec![biome_section_a, biome_section_b]));
+        assert_eq!(loaded.block_entities, block_entities);
+        assert_eq!(loaded.actor_records, Some(vec![actor]));
+        assert_eq!(loaded.legacy_entity_records, legacy_entities);
+    }
+
+    #[test]
+    fn complete_chunk_column_falls_back_to_2d_biomes_when_data3d_is_absent() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        save_chunk_metadata(&database, 1, -3, 0, ChunkState::Finished, true)
+            .expect("save metadata");
+        let mut heights = [0u16; 256];
+        heights[0] = 91;
+        let mut biomes = [0u8; 256];
+        biomes[0] = 6;
+        save_chunk_data2d(&database, 1, -3, 0, &heights, &biomes, true)
+            .expect("save DATA_2D");
+
+        let loaded = load_chunk_column(
+            &database,
+            1,
+            -3,
+            0,
+            -4..=19,
+            |_, _| Some(0),
+            |id, data| u32::from(id) + u32::from(data),
+        )
+        .expect("load column")
+        .expect("column exists");
+
+        assert_eq!(loaded.height_map, heights);
+        assert_eq!(loaded.biome_2d, Some(biomes));
+        assert_eq!(loaded.biome_3d, None);
+        assert!(loaded.sections.is_empty());
+    }
+
 }
