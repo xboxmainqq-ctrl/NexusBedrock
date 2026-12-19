@@ -52,9 +52,7 @@ impl std::error::Error for LoginRequestError {}
 
 /// Structural parsing only. JWT signatures and claims must be authenticated
 /// before any identity or client-data fields are trusted.
-pub fn parse_connection_request(
-    input: &[u8],
-) -> Result<LoginConnectionRequest, LoginRequestError> {
+pub fn parse_connection_request(input: &[u8]) -> Result<LoginConnectionRequest, LoginRequestError> {
     let mut cursor = 0usize;
     let chain_json_len =
         read_i32_length(input, &mut cursor, LoginRequestError::TruncatedChainLength)?;
@@ -64,8 +62,8 @@ pub fn parse_connection_request(
     if chain_json_len > MAX_CHAIN_JSON_BYTES {
         return Err(LoginRequestError::ChainJsonTooLarge);
     }
-    let chain_json =
-        take_bytes(input, &mut cursor, chain_json_len).ok_or(LoginRequestError::TruncatedChainJson)?;
+    let chain_json = take_bytes(input, &mut cursor, chain_json_len)
+        .ok_or(LoginRequestError::TruncatedChainJson)?;
     let value: serde_json::Value =
         serde_json::from_slice(chain_json).map_err(|_| LoginRequestError::InvalidChainJson)?;
 
@@ -122,8 +120,8 @@ pub fn parse_connection_request(
     if client_data_len > MAX_CLIENT_DATA_TOKEN_BYTES {
         return Err(LoginRequestError::ClientDataTokenTooLarge);
     }
-    let client_data =
-        take_bytes(input, &mut cursor, client_data_len).ok_or(LoginRequestError::TruncatedClientDataToken)?;
+    let client_data = take_bytes(input, &mut cursor, client_data_len)
+        .ok_or(LoginRequestError::TruncatedClientDataToken)?;
     if cursor != input.len() {
         return Err(LoginRequestError::TrailingBytes);
     }
