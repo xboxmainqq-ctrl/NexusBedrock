@@ -360,41 +360,39 @@ where
         block_entities_key,
         legacy_entities_key,
     ) = if dimension_id == 0 {
-            (
-                chunk_key(chunk_x, chunk_z, BedrockKeyType::Version).to_vec(),
-                chunk_key(chunk_x, chunk_z, BedrockKeyType::VersionOld).to_vec(),
-                chunk_key(chunk_x, chunk_z, BedrockKeyType::StateFinalization).to_vec(),
-                chunk_key(chunk_x, chunk_z, BedrockKeyType::Data2d).to_vec(),
-                chunk_key(chunk_x, chunk_z, BedrockKeyType::Data3d).to_vec(),
-                chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockEntities).to_vec(),
-                chunk_key(chunk_x, chunk_z, BedrockKeyType::Entities).to_vec(),
-            )
-        } else {
-            (
-                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Version).to_vec(),
-                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::VersionOld)
-                    .to_vec(),
-                dimension_chunk_key(
-                    chunk_x,
-                    chunk_z,
-                    dimension_id,
-                    BedrockKeyType::StateFinalization,
-                )
+        (
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::Version).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::VersionOld).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::StateFinalization).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::Data2d).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::Data3d).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockEntities).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::Entities).to_vec(),
+        )
+    } else {
+        (
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Version).to_vec(),
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::VersionOld)
                 .to_vec(),
-                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data2d).to_vec(),
-                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data3d).to_vec(),
-                dimension_chunk_key(
-                    chunk_x,
-                    chunk_z,
-                    dimension_id,
-                    BedrockKeyType::BlockEntities,
-                )
-                .to_vec(),
-                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Entities)
-                    .to_vec(),
+            dimension_chunk_key(
+                chunk_x,
+                chunk_z,
+                dimension_id,
+                BedrockKeyType::StateFinalization,
             )
-        };
-
+            .to_vec(),
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data2d).to_vec(),
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data3d).to_vec(),
+            dimension_chunk_key(
+                chunk_x,
+                chunk_z,
+                dimension_id,
+                BedrockKeyType::BlockEntities,
+            )
+            .to_vec(),
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Entities).to_vec(),
+        )
+    };
     let mut batch = WriteBatch::new();
     for section_y in min_section_y..=max_section_y {
         let key = if dimension_id == 0 {
