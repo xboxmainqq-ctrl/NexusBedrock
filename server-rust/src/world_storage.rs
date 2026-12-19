@@ -1,7 +1,14 @@
 //! Connects the Bedrock sub-chunk codec to native LevelDB keys and values.
 
 use crate::bedrock_database::{BedrockDatabase, StorageError};
-use crate::leveldb::{dimension_sub_chunk_key, sub_chunk_key};
+use crate::chunk_state::{
+    deserialize_finalization_state, serialize_finalization_state, ChunkState, ChunkStateError,
+    CURRENT_LEVEL_CHUNK_VERSION, CURRENT_LEVEL_LEGACY_CHUNK_VERSION,
+};
+use crate::leveldb::{
+    chunk_key, dimension_chunk_key, dimension_sub_chunk_key, sub_chunk_key, BedrockKeyType,
+};
+use bedrock_leveldb::WriteBatch;
 use crate::nbt::NbtValue;
 use crate::palette::PalettedStorage;
 use crate::subchunk::{
@@ -13,6 +20,7 @@ use bytes::Bytes;
 pub enum WorldStorageError {
     Database(StorageError),
     SubChunk(SubChunkError),
+    ChunkState(ChunkStateError),
 }
 
 impl std::fmt::Display for WorldStorageError {
@@ -20,6 +28,7 @@ impl std::fmt::Display for WorldStorageError {
         match self {
             Self::Database(error) => write!(formatter, "world database error: {error}"),
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
+            Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
         }
     }
 }
@@ -36,6 +45,108 @@ impl From<SubChunkError> for WorldStorageError {
     fn from(error: SubChunkError) -> Self {
         Self::SubChunk(error)
     }
+}
+
+impl From<ChunkStateError> for WorldStorageError {
+    fn from(error: ChunkStateError) -> Self {
+        Self::ChunkState(error)
+    }
+}
+
+/// Writes Nukkit-MOT chunk version markers and finalization state atomically.
+pub fn save_chunk_metadata(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    state: ChunkState,
+    sync: bool,
+) -> Result<(), WorldStorageError> {
+    let finalization = serialize_finalization_state(state)?;
+    let (version_key, legacy_key, state_key) = if dimension_id == 0 {
+        (
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::Version).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::VersionOld).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::StateFinalization).to_vec(),
+        )
+    } else {
+        (
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Version).to_vec(),
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::VersionOld)
+                .to_vec(),
+            dimension_chunk_key(
+                chunk_x,
+                chunk_z,
+                dimension_id,
+                BedrockKeyType::StateFinalization,
+            )
+            .to_vec(),
+        )
+    };
+
+    let mut batch = WriteBatch::new();
+    batch.put(
+        Bytes::from(version_key),
+        Bytes::from_static(&[CURRENT_LEVEL_CHUNK_VERSION]),
+    );
+    batch.put(
+        Bytes::from(legacy_key),
+        Bytes::from_static(&[CURRENT_LEVEL_LEGACY_CHUNK_VERSION]),
+    );
+    batch.put(Bytes::from(state_key), Bytes::copy_from_slice(&finalization));
+    database.write_batch(batch, sync)?;
+    Ok(())
+}
+
+/// Missing finalization keys default to FINISHED, matching Nukkit-MOT.
+pub fn load_chunk_state(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+) -> Result<ChunkState, WorldStorageError> {
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::StateFinalization).to_vec()
+    } else {
+        dimension_chunk_key(
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            BedrockKeyType::StateFinalization,
+        )
+        .to_vec()
+    };
+    let value = database.get(&key)?;
+    Ok(deserialize_finalization_state(value.as_deref())?)
+}
+
+/// Reads the modern chunk version, falling back to the legacy key as Nukkit does.
+pub fn load_chunk_version(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+) -> Result<Option<u8>, WorldStorageError> {
+    let (version_key, legacy_key) = if dimension_id == 0 {
+        (
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::Version).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::VersionOld).to_vec(),
+        )
+    } else {
+        (
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Version).to_vec(),
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::VersionOld)
+                .to_vec(),
+        )
+    };
+    for key in [version_key, legacy_key] {
+        if let Some(value) = database.get(&key)? {
+            if let Some(version) = value.first() {
+                return Ok(Some(*version));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Persists one sub-chunk in the selected Bedrock dimension.
@@ -148,6 +259,42 @@ mod tests {
             ("states".into(), NbtValue::Compound(vec![])),
             ("version".into(), NbtValue::Int(18168865)),
         ]))
+    }
+
+    #[test]
+    fn saves_and_loads_nukkit_chunk_metadata_atomically() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        save_chunk_metadata(&database, -3, 8, 0, ChunkState::Populated, true)
+            .expect("save chunk metadata");
+        assert_eq!(load_chunk_state(&database, -3, 8, 0).unwrap(), ChunkState::Populated);
+        assert_eq!(
+            load_chunk_version(&database, -3, 8, 0).unwrap(),
+            Some(CURRENT_LEVEL_CHUNK_VERSION)
+        );
+        let legacy_key = chunk_key(-3, 8, BedrockKeyType::VersionOld);
+        assert_eq!(
+            database.get(&legacy_key).unwrap().as_deref(),
+            Some(&[CURRENT_LEVEL_LEGACY_CHUNK_VERSION][..])
+        );
+    }
+
+    #[test]
+    fn missing_chunk_finalization_defaults_to_finished() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        assert_eq!(load_chunk_state(&database, 0, 0, 0).unwrap(), ChunkState::Finished);
+        assert_eq!(load_chunk_version(&database, 0, 0, 0).unwrap(), None);
+    }
+
+    #[test]
+    fn stores_chunk_metadata_in_non_overworld_dimension_namespace() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        save_chunk_metadata(&database, 1, 2, 1, ChunkState::Generated, true)
+            .expect("save nether chunk metadata");
+        assert_eq!(load_chunk_state(&database, 1, 2, 1).unwrap(), ChunkState::Generated);
+        assert_eq!(load_chunk_state(&database, 1, 2, 0).unwrap(), ChunkState::Finished);
     }
 
     #[test]
