@@ -907,8 +907,7 @@ mod tests {
             storage_key: actor_key_from_unique_id(-123),
             raw_nbt: vec![10, 0, 0, 0],
         };
-        save_actor_records(&database, 1, 2, 1, &[actor.clone()], true)
-            .expect("save nether actor");
+        save_actor_records(&database, 1, 2, 1, &[actor.clone()], true).expect("save nether actor");
         assert_eq!(load_actor_records(&database, 1, 2, 0).unwrap(), None);
         assert_eq!(
             load_actor_records(&database, 1, 2, 1).unwrap(),
@@ -917,5 +916,4 @@ mod tests {
         save_actor_records(&database, 1, 2, 1, &[], true).expect("delete actor snapshot");
         assert_eq!(load_actor_records(&database, 1, 2, 1).unwrap(), None);
     }
-
 }
