@@ -19,10 +19,12 @@ use bytes::Bytes;
 #[derive(Debug)]
 pub enum WorldStorageError {
     InvalidData2dLength(usize),
+    InvalidData3dLength(usize),
     Database(StorageError),
     SubChunk(SubChunkError),
     ChunkState(ChunkStateError),
     Nbt(String),
+    Palette(String),
 }
 
 impl std::fmt::Display for WorldStorageError {
@@ -32,9 +34,13 @@ impl std::fmt::Display for WorldStorageError {
             Self::InvalidData2dLength(length) => {
                 write!(formatter, "invalid DATA_2D length: {length}")
             }
+            Self::InvalidData3dLength(length) => {
+                write!(formatter, "invalid DATA_3D length: {length}")
+            }
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
             Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
             Self::Nbt(error) => write!(formatter, "block entity NBT error: {error}"),
+            Self::Palette(error) => write!(formatter, "biome palette error: {error}"),
         }
     }
 }
@@ -208,6 +214,103 @@ pub fn load_chunk_data2d(
     let mut biome_ids = [0u8; 256];
     biome_ids.copy_from_slice(&value[512..]);
     Ok(Some((height_map, biome_ids)))
+}
+
+
+/// Nukkit-MOT's DATA_3D copy-last marker (0x7f shifted left, plus runtime flag).
+const DATA_3D_COPY_LAST_MARKER: u8 = 0xff;
+
+/// Saves height map and one runtime-palette biome storage per dimension section.
+pub fn save_chunk_data3d(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    height_map: &[u16; 256],
+    biome_sections: &[PalettedStorage],
+    sync: bool,
+) -> Result<(), WorldStorageError> {
+    let mut value = Vec::new();
+    for height in height_map {
+        value.extend_from_slice(&height.to_le_bytes());
+    }
+    let mut previous: Option<&PalettedStorage> = None;
+    for storage in biome_sections {
+        if previous.is_some_and(|last| last == storage) {
+            value.push(DATA_3D_COPY_LAST_MARKER);
+        } else {
+            value.extend_from_slice(&crate::palette::encode_runtime_storage(storage));
+        }
+        previous = Some(storage);
+    }
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::Data3d).to_vec()
+    } else {
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data3d).to_vec()
+    };
+    database.put(&key, &value, sync)?;
+    Ok(())
+}
+
+/// Loads DATA_3D biome palettes. Missing trailing sections inherit the preceding palette,
+/// matching Nukkit-MOT's compatibility behavior for shortened records.
+pub fn load_chunk_data3d(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    section_count: usize,
+) -> Result<Option<([u16; 256], Vec<PalettedStorage>)>, WorldStorageError> {
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::Data3d).to_vec()
+    } else {
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data3d).to_vec()
+    };
+    let Some(value) = database.get(&key)? else {
+        return Ok(None);
+    };
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.len() < 512 {
+        return Err(WorldStorageError::InvalidData3dLength(value.len()));
+    }
+    let mut height_map = [0u16; 256];
+    for (index, height) in height_map.iter_mut().enumerate() {
+        let offset = index * 2;
+        *height = u16::from_le_bytes([value[offset], value[offset + 1]]);
+    }
+    let mut sections = Vec::with_capacity(section_count);
+    let mut offset = 512;
+    for index in 0..section_count {
+        if offset >= value.len() {
+            sections.push(
+                sections
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| PalettedStorage::new(0)),
+            );
+            continue;
+        }
+        if value[offset] == DATA_3D_COPY_LAST_MARKER {
+            if index == 0 {
+                return Err(WorldStorageError::Palette(
+                    "first DATA_3D biome section cannot copy a previous section".into(),
+                ));
+            }
+            sections.push(sections[index - 1].clone());
+            offset += 1;
+            continue;
+        }
+        let (storage, consumed) = crate::palette::decode_runtime_storage(&value[offset..])
+            .map_err(|error| WorldStorageError::Palette(format!("{error:?}")))?;
+        if consumed == 0 {
+            return Err(WorldStorageError::Palette("zero-length biome palette".into()));
+        }
+        sections.push(storage);
+        offset += consumed;
+    }
+    Ok(Some((height_map, sections)))
 }
 
 /// Loads the concatenated little-endian NBT compounds stored under Nukkit's BLOCK_ENTITIES key.
@@ -521,6 +624,26 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
         assert!(load_chunk_data2d(&database, 0, 0, 0).unwrap().is_none());
+    }
+
+    #[test]
+    fn data3d_roundtrips_heightmap_biomes_and_copy_last_marker() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let mut heights = [0u16; 256];
+        heights[0] = 300;
+        heights[255] = 64;
+        let mut plains = PalettedStorage::new(2);
+        plains.set(4, 3).unwrap();
+        let mut desert = PalettedStorage::new(1);
+        desert.set(0, 4).unwrap();
+        let biomes = vec![plains.clone(), plains, desert.clone(), desert];
+        save_chunk_data3d(&database, -7, 5, 0, &heights, &biomes, true)
+            .expect("save DATA_3D");
+        let (loaded_heights, loaded_biomes) =
+            load_chunk_data3d(&database, -7, 5, 0, 4).unwrap().unwrap();
+        assert_eq!(loaded_heights, heights);
+        assert_eq!(loaded_biomes, biomes);
     }
 
     #[test]
