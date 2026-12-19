@@ -17,6 +17,7 @@ pub struct BlockUpdateScheduler {
     last_tick: i64,
     next_sequence: u64,
     buckets: BTreeMap<i64, Vec<QueuedTick>>,
+    active_batch: Vec<PendingBlockTick>,
 }
 
 impl BlockUpdateScheduler {
@@ -25,6 +26,7 @@ impl BlockUpdateScheduler {
             last_tick: current_tick,
             next_sequence: 0,
             buckets: BTreeMap::new(),
+            active_batch: Vec::new(),
         }
     }
 
@@ -79,6 +81,22 @@ impl BlockUpdateScheduler {
         self.schedule(self.last_tick, entry)
     }
 
+    /// Reports whether an entry belongs to the batch currently being executed.
+    ///
+    /// Nukkit-MOT removes a due bucket from the pending index before invoking block
+    /// callbacks, but exposes that active batch through isBlockTickPending.
+    pub fn is_active_tick_pending(&self, entry: &PendingBlockTick) -> bool {
+        self.active_batch
+            .iter()
+            .any(|active| same_identity(active, entry))
+    }
+
+    /// Ends the active callback batch. Scheduling from a callback remains pending
+    /// independently and is not erased when this batch is completed.
+    pub fn finish_due_batch(&mut self) {
+        self.active_batch.clear();
+    }
+
     pub fn pending_count(&self) -> usize {
         self.buckets.values().map(Vec::len).sum()
     }
@@ -102,6 +120,7 @@ impl BlockUpdateScheduler {
             }
         }
         self.last_tick = current_tick;
+        self.active_batch = due.clone();
         due
     }
 
@@ -250,6 +269,29 @@ mod tests {
         assert!(queue.reschedule_unloaded(entry));
         assert!(queue.drain_due(1).is_empty());
         assert_eq!(queue.drain_due(2).len(), 1);
+    }
+
+    #[test]
+    fn active_batch_is_visible_but_not_pending_and_allows_reentrant_schedule() {
+        let mut queue = BlockUpdateScheduler::new(0);
+        let entry = tick(4, 0, 0);
+        assert!(queue.schedule(1, entry.clone()));
+
+        let active = queue.drain_due(1);
+        assert_eq!(active, vec![entry.clone()]);
+        assert!(queue.is_active_tick_pending(&entry));
+        assert!(!queue.contains(&entry));
+        assert_eq!(queue.pending_count(), 0);
+
+        // A callback may schedule the same block again after its old entry left
+        // the global pending index.
+        assert!(queue.schedule(2, entry.clone()));
+        assert!(queue.contains(&entry));
+        assert!(queue.is_active_tick_pending(&entry));
+        queue.finish_due_batch();
+        assert!(!queue.is_active_tick_pending(&entry));
+        assert!(queue.contains(&entry));
+        assert_eq!(queue.drain_due(2), vec![entry]);
     }
 
     #[test]
