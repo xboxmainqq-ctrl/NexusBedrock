@@ -1,6 +1,6 @@
 //! Nukkit-MOT scheduled block update queue semantics.
 //!
-//! The queue is ordered by absolute world tick, then priority, then insertion order.
+//! The queue is ordered by absolute world tick; ordering within a tick is unspecified.
 //! Duplicate identity is position + block state (delay and priority do not participate).
 use crate::block_ticks::PendingBlockTick;
 use std::collections::BTreeMap;
