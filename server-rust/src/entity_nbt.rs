@@ -346,10 +346,9 @@ where
         return false;
     };
     if let Some(block_id) = get(block, "id").and_then(number_as_i32) {
-        let data = if let Some(value) = get(block, "val") {
-            let Some(data) = number_as_i32(value) else {
-                return false;
-            };
+        // Nukkit checks whether "val" is numeric; a present but non-numeric
+        // value is treated as absent, so it may still fall back to "Data".
+        let data = if let Some(data) = get(block, "val").and_then(number_as_i32) {
             data as i8
         } else if let Some(value) = get(block, "Data") {
             let Some(data) = number_as_i32(value) else {
@@ -939,6 +938,38 @@ mod tests {
         };
         assert_eq!(get(&fields, "TileID"), Some(&NbtValue::Int(1)));
         assert_eq!(get(&fields, "Data"), Some(&NbtValue::Byte(2)));
+    }
+
+    #[test]
+    fn falling_block_numeric_legacy_tag_uses_data_when_val_is_not_numeric() {
+        let mut falling = NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String("66".into())),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Double(1.0),
+                    NbtValue::Double(2.0),
+                    NbtValue::Double(3.0),
+                ]),
+            ),
+            (
+                "Block".into(),
+                NbtValue::Compound(vec![
+                    ("id".into(), NbtValue::Int(1)),
+                    ("val".into(), NbtValue::String("not numeric".into())),
+                    ("Data".into(), NbtValue::Byte(3)),
+                ]),
+            ),
+        ]);
+        assert_eq!(
+            normalize_for_nukkit_load(&mut falling, |id| id == "66", |_| None, |_| None),
+            EntityNbtLoadStatus::Loadable
+        );
+        let NbtValue::Compound(fields) = falling else {
+            panic!("compound expected");
+        };
+        assert_eq!(get(&fields, "TileID"), Some(&NbtValue::Int(1)));
+        assert_eq!(get(&fields, "Data"), Some(&NbtValue::Byte(3)));
     }
 
     #[test]
