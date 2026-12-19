@@ -118,7 +118,6 @@ impl NetworkSettings {
 mod tests {
     use super::*;
 
-
     #[test]
     fn decodes_initial_request_network_settings_packet() {
         let request = NetworkSettingsRequest::decode(&Packet {
