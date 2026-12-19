@@ -188,8 +188,7 @@ impl PackedIndices {
             (bit_index / 32, bit_index % 32)
         };
         let mask = self.version.max_value() << offset;
-        self.words[word_index] =
-            (self.words[word_index] & !mask) | ((value << offset) & mask);
+        self.words[word_index] = (self.words[word_index] & !mask) | ((value << offset) & mask);
         Ok(())
     }
 
@@ -281,7 +280,11 @@ mod tests {
 
     #[test]
     fn padded_versions_pack_without_crossing_words() {
-        for version in [BitArrayVersion::V3, BitArrayVersion::V5, BitArrayVersion::V6] {
+        for version in [
+            BitArrayVersion::V3,
+            BitArrayVersion::V5,
+            BitArrayVersion::V6,
+        ] {
             let mut array = PackedIndices::new(version, SECTION_BLOCK_COUNT);
             let max = version.max_value();
             for index in [0, 1, 4, 5, 9, 10, 4095] {
