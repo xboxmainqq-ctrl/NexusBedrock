@@ -18,7 +18,8 @@ pub enum EntityNbtLoadStatus {
 ///
 /// `can_create_entity` mirrors Nukkit's Entity.canCreateEntity lookup.
 /// `identifier_to_nukkit_id` maps Bedrock identifiers to a registered Nukkit entity ID.
-/// `resolve_block_state` resolves legacy or vanilla block compounds to (legacy ID, metadata).
+/// `resolve_block_state` resolves named legacy block compounds and vanilla block states
+/// to (legacy ID, metadata), using the same registry fallback as Nukkit-MOT.
 pub fn normalize_for_nukkit_load<C, I, B>(
     nbt: &mut NbtValue,
     mut can_create_entity: C,
@@ -79,9 +80,8 @@ where
         return EntityNbtLoadStatus::Invalid;
     };
     let identifier = identifier.clone();
-    let nukkit_id = identifier_to_nukkit_id(&identifier).or_else(|| {
-        can_create_entity(&identifier).then(|| identifier.clone())
-    });
+    let nukkit_id = identifier_to_nukkit_id(&identifier)
+        .or_else(|| can_create_entity(&identifier).then(|| identifier.clone()));
     let Some(nukkit_id) = nukkit_id else {
         return EntityNbtLoadStatus::PreserveOnly;
     };
@@ -779,6 +779,48 @@ mod tests {
         };
         assert_eq!(get(fields, "id"), Some(&NbtValue::String("Pig".into())));
         assert!(result.preserved_actors.is_empty());
+    }
+
+    #[test]
+    fn resolves_named_legacy_falling_block_compounds() {
+        let mut falling = NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String("66".into())),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Double(1.0),
+                    NbtValue::Double(2.0),
+                    NbtValue::Double(3.0),
+                ]),
+            ),
+            (
+                "Block".into(),
+                NbtValue::Compound(vec![
+                    ("name".into(), NbtValue::String("minecraft:stone".into())),
+                    ("val".into(), NbtValue::Short(2)),
+                ]),
+            ),
+        ]);
+        assert_eq!(
+            normalize_for_nukkit_load(
+                &mut falling,
+                |id| id == "66",
+                |_| None,
+                |block| {
+                    let NbtValue::Compound(fields) = block else {
+                        return None;
+                    };
+                    (get(fields, "name") == Some(&NbtValue::String("minecraft:stone".into())))
+                        .then_some((1, 2))
+                },
+            ),
+            EntityNbtLoadStatus::Loadable
+        );
+        let NbtValue::Compound(fields) = falling else {
+            panic!("compound expected");
+        };
+        assert_eq!(get(&fields, "TileID"), Some(&NbtValue::Int(1)));
+        assert_eq!(get(&fields, "Data"), Some(&NbtValue::Byte(2)));
     }
 
     #[test]
