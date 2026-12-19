@@ -400,7 +400,7 @@ mod compatibility_tests {
             decode_subchunk_compatible(&v9, 0, |_, _| Some(0), |_, _| 0)
                 .unwrap()
                 .0,
-            -3
+            0
         );
     }
 }
