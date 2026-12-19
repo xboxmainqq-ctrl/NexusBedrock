@@ -83,7 +83,6 @@ impl Packet {
     }
 }
 
-
 /// Maximum decoded packet size accepted by the batch framing helpers (2 MiB).
 pub const MAX_PACKET_SIZE: usize = 2 * 1024 * 1024;
 
