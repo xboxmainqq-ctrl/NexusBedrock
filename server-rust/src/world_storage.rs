@@ -158,12 +158,43 @@ pub fn load_chunk_version(
     };
     for key in [version_key, legacy_key] {
         if let Some(value) = database.get(&key)? {
-            if let Some(version) = value.first() {
-                return Ok(Some(*version));
+            if value.len() == 1 {
+                return Ok(Some(value[0]));
             }
         }
     }
     Ok(None)
+}
+
+/// Tests whether a chunk column exists using Nukkit-MOT's version-key rule.
+pub fn chunk_exists(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+) -> Result<bool, WorldStorageError> {
+    Ok(load_chunk_version(database, chunk_x, chunk_z, dimension_id)?.is_some())
+}
+
+/// The small metadata header needed before decoding a complete Nukkit chunk column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChunkColumnHeader {
+    pub version: u8,
+    pub state: ChunkState,
+}
+
+/// Loads version and finalization state together; absent version means no chunk column.
+pub fn load_chunk_column_header(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+) -> Result<Option<ChunkColumnHeader>, WorldStorageError> {
+    let Some(version) = load_chunk_version(database, chunk_x, chunk_z, dimension_id)? else {
+        return Ok(None);
+    };
+    let state = load_chunk_state(database, chunk_x, chunk_z, dimension_id)?;
+    Ok(Some(ChunkColumnHeader { version, state }))
 }
 
 /// Persists Nukkit-MOT's legacy 2D height map and biome column (256 LE u16 heights + 256 biome bytes).
@@ -538,6 +569,22 @@ pub fn save_actor_records(
 /// Nukkit-MOT derives the modern actor storage key from the entity UniqueID.
 pub fn actor_key_from_unique_id(unique_entity_id: i64) -> [u8; 8] {
     actor_storage_key(unique_entity_id)
+}
+
+/// Reads one raw sub-chunk value without interpreting its palette version.
+pub fn load_subchunk_raw(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    section_y: i8,
+) -> Result<Option<Vec<u8>>, WorldStorageError> {
+    let key = if dimension_id == 0 {
+        sub_chunk_key(chunk_x, chunk_z, section_y).to_vec()
+    } else {
+        dimension_sub_chunk_key(chunk_x, chunk_z, dimension_id, section_y).to_vec()
+    };
+    Ok(database.get(&key)?.map(|value| value.to_vec()))
 }
 
 /// Persists one sub-chunk in the selected Bedrock dimension.
@@ -916,4 +963,47 @@ mod tests {
         save_actor_records(&database, 1, 2, 1, &[], true).expect("delete actor snapshot");
         assert_eq!(load_actor_records(&database, 1, 2, 1).unwrap(), None);
     }
+
+    #[test]
+    fn chunk_column_header_uses_nukkit_version_fallback_and_state() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        assert!(!chunk_exists(&database, -7, 2, 0).unwrap());
+        assert_eq!(load_chunk_column_header(&database, -7, 2, 0).unwrap(), None);
+
+        let primary = chunk_key(-7, 2, BedrockKeyType::Version);
+        let legacy = chunk_key(-7, 2, BedrockKeyType::VersionOld);
+        database.put(&primary, &[1, 2], true).unwrap();
+        database.put(&legacy, &[CURRENT_LEVEL_CHUNK_VERSION], true).unwrap();
+        database
+            .put(
+                &chunk_key(-7, 2, BedrockKeyType::StateFinalization),
+                &[2, 0, 0, 0],
+                true,
+            )
+            .unwrap();
+
+        assert!(chunk_exists(&database, -7, 2, 0).unwrap());
+        assert_eq!(
+            load_chunk_column_header(&database, -7, 2, 0).unwrap(),
+            Some(ChunkColumnHeader {
+                version: CURRENT_LEVEL_CHUNK_VERSION,
+                state: ChunkState::Finished,
+            })
+        );
+    }
+
+    #[test]
+    fn raw_subchunk_reader_preserves_unknown_value_bytes() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let key = sub_chunk_key(3, -9, -4);
+        let raw = vec![0xaa, 0xbb, 0xcc, 0xdd];
+        database.put(&key, &raw, true).unwrap();
+        assert_eq!(
+            load_subchunk_raw(&database, 3, -9, 0, -4).unwrap(),
+            Some(raw)
+        );
+    }
+
 }
