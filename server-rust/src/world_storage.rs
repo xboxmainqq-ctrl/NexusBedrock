@@ -1667,7 +1667,10 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(reloaded.subchunks[&0][1].get(2 * 256 + 3 * 16 + 4).unwrap(), 83);
+        assert_eq!(
+            reloaded.subchunks[&0][1].get(2 * 256 + 3 * 16 + 4).unwrap(),
+            83
+        );
     }
 
     #[test]
