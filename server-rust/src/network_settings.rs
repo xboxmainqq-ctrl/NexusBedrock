@@ -1,6 +1,7 @@
 //! NetworkSettingsPacket (packet ID 143) for Bedrock 1.26.60.
 
 use crate::codec::Packet;
+use crate::compression::{self, BatchCompressionAlgorithm, CompressionError};
 
 pub const NETWORK_SETTINGS_PACKET_ID: u32 = 143;
 
@@ -34,6 +35,25 @@ impl Default for NetworkSettings {
 }
 
 impl NetworkSettings {
+    /// Encode an outgoing batch using the compression negotiated in packet 143.
+    ///
+    /// The algorithm byte in the batch is selected from the same settings
+    /// that are serialized to the client, preventing a local configuration
+    /// mismatch between NetworkSettingsPacket and outgoing traffic.
+    pub fn encode_batch(self, payload: &[u8]) -> Result<Vec<u8>, CompressionError> {
+        let algorithm = match self.compression_algorithm {
+            NetworkCompressionAlgorithm::Zlib => BatchCompressionAlgorithm::Zlib,
+            NetworkCompressionAlgorithm::Snappy => BatchCompressionAlgorithm::Snappy,
+            NetworkCompressionAlgorithm::None => BatchCompressionAlgorithm::None,
+        };
+
+        compression::encode_batch_with_algorithm(
+            payload,
+            self.compression_threshold,
+            algorithm,
+        )
+    }
+
     /// Build packet 143. Numeric fields use Bedrock's little-endian wire order.
     pub fn to_packet(self) -> Packet {
         let mut payload = Vec::with_capacity(10);
@@ -73,6 +93,40 @@ mod tests {
         .to_packet();
 
         assert_eq!(&packet.payload[2..4], &[0xff, 0xff]);
+    }
+
+    #[test]
+    fn outgoing_batches_follow_negotiated_zlib_algorithm() {
+        let settings = NetworkSettings {
+            compression_threshold: 1,
+            ..NetworkSettings::default()
+        };
+        let batch = settings.encode_batch(&vec![42; 256]).unwrap();
+        assert_eq!(batch[0], compression::ALGORITHM_ZLIB);
+        assert_eq!(compression::decode_batch(&batch).unwrap(), vec![42; 256]);
+    }
+
+    #[test]
+    fn outgoing_batches_follow_negotiated_snappy_algorithm() {
+        let settings = NetworkSettings {
+            compression_threshold: 1,
+            compression_algorithm: NetworkCompressionAlgorithm::Snappy,
+            ..NetworkSettings::default()
+        };
+        let batch = settings.encode_batch(&vec![7; 256]).unwrap();
+        assert_eq!(batch[0], compression::ALGORITHM_SNAPPY);
+        assert_eq!(compression::decode_batch(&batch).unwrap(), vec![7; 256]);
+    }
+
+    #[test]
+    fn outgoing_batches_follow_negotiated_no_compression() {
+        let settings = NetworkSettings {
+            compression_threshold: 1,
+            compression_algorithm: NetworkCompressionAlgorithm::None,
+            ..NetworkSettings::default()
+        };
+        let batch = settings.encode_batch(b"plain").unwrap();
+        assert_eq!(batch, [compression::ALGORITHM_NONE, b'p', b'l', b'a', b'i', b'n']);
     }
 
     #[test]
