@@ -1,6 +1,5 @@
 //! Connects the Bedrock sub-chunk codec to native LevelDB keys and values.
 
-use bedrock_leveldb::WriteBatch;
 use crate::bedrock_database::{BedrockDatabase, StorageError};
 use crate::chunk_state::{
     deserialize_finalization_state, serialize_finalization_state, ChunkState, ChunkStateError,
@@ -14,6 +13,7 @@ use crate::palette::PalettedStorage;
 use crate::subchunk::{
     decode_subchunk_v9, decode_subchunk_v9_header, encode_subchunk_v9, SubChunkError,
 };
+use bedrock_leveldb::WriteBatch;
 use bytes::Bytes;
 
 #[derive(Debug)]
@@ -28,7 +28,9 @@ impl std::fmt::Display for WorldStorageError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Database(error) => write!(formatter, "world database error: {error}"),
-            Self::InvalidData2dLength(length) => write!(formatter, "invalid DATA_2D length: {length}"),
+            Self::InvalidData2dLength(length) => {
+                write!(formatter, "invalid DATA_2D length: {length}")
+            },
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
             Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
         }
@@ -95,7 +97,10 @@ pub fn save_chunk_metadata(
         Bytes::from(legacy_key),
         Bytes::from_static(&[CURRENT_LEVEL_LEGACY_CHUNK_VERSION]),
     );
-    batch.put(Bytes::from(state_key), Bytes::copy_from_slice(&finalization));
+    batch.put(
+        Bytes::from(state_key),
+        Bytes::copy_from_slice(&finalization),
+    );
     database.write_batch(batch, sync)?;
     Ok(())
 }
@@ -150,7 +155,6 @@ pub fn load_chunk_version(
     }
     Ok(None)
 }
-
 
 /// Persists Nukkit-MOT's legacy 2D height map and biome column (256 LE u16 heights + 256 biome bytes).
 pub fn save_chunk_data2d(
@@ -322,7 +326,10 @@ mod tests {
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
         save_chunk_metadata(&database, -3, 8, 0, ChunkState::Populated, true)
             .expect("save chunk metadata");
-        assert_eq!(load_chunk_state(&database, -3, 8, 0).unwrap(), ChunkState::Populated);
+        assert_eq!(
+            load_chunk_state(&database, -3, 8, 0).unwrap(),
+            ChunkState::Populated
+        );
         assert_eq!(
             load_chunk_version(&database, -3, 8, 0).unwrap(),
             Some(CURRENT_LEVEL_CHUNK_VERSION)
@@ -338,7 +345,10 @@ mod tests {
     fn missing_chunk_finalization_defaults_to_finished() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
-        assert_eq!(load_chunk_state(&database, 0, 0, 0).unwrap(), ChunkState::Finished);
+        assert_eq!(
+            load_chunk_state(&database, 0, 0, 0).unwrap(),
+            ChunkState::Finished
+        );
         assert_eq!(load_chunk_version(&database, 0, 0, 0).unwrap(), None);
     }
 
@@ -348,8 +358,14 @@ mod tests {
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
         save_chunk_metadata(&database, 1, 2, 1, ChunkState::Generated, true)
             .expect("save nether chunk metadata");
-        assert_eq!(load_chunk_state(&database, 1, 2, 1).unwrap(), ChunkState::Generated);
-        assert_eq!(load_chunk_state(&database, 1, 2, 0).unwrap(), ChunkState::Finished);
+        assert_eq!(
+            load_chunk_state(&database, 1, 2, 1).unwrap(),
+            ChunkState::Generated
+        );
+        assert_eq!(
+            load_chunk_state(&database, 1, 2, 0).unwrap(),
+            ChunkState::Finished
+        );
     }
 
     #[test]
@@ -362,8 +378,7 @@ mod tests {
         heights[255] = 64;
         biomes[0] = 7;
         biomes[255] = 42;
-        save_chunk_data2d(&database, -2, 9, 0, &heights, &biomes, true)
-            .expect("save DATA_2D");
+        save_chunk_data2d(&database, -2, 9, 0, &heights, &biomes, true).expect("save DATA_2D");
         let (loaded_heights, loaded_biomes) =
             load_chunk_data2d(&database, -2, 9, 0).unwrap().unwrap();
         assert_eq!(loaded_heights, heights);
