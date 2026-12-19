@@ -238,11 +238,17 @@ impl PalettedStorage {
     }
 
     pub fn set(&mut self, index: usize, runtime_id: u32) -> Result<(), PaletteError> {
+        if index >= SECTION_BLOCK_COUNT {
+            return Err(PaletteError::InvalidIndex);
+        }
         if let Some(palette_index) = self.palette.iter().position(|id| *id == runtime_id) {
             return self.indices.set(index, palette_index as u32);
         }
 
         let palette_index = self.palette.len();
+        if palette_index > BitArrayVersion::V16.max_value() as usize {
+            return Err(PaletteError::PaletteTooLarge);
+        }
         let needed = BitArrayVersion::for_palette_size(palette_index + 1);
         if needed != self.indices.version() {
             self.indices.resize(needed)?;
