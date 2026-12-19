@@ -90,9 +90,7 @@ pub fn decode_block_tick_queue(bytes: &[u8]) -> Result<Vec<PendingBlockTick>, Bl
             return Err(BlockTickError::InvalidEntry);
         };
         let block_state = match field(entry, "blockState") {
-            Some(NbtValue::Compound(state))
-                if field(state, "name").is_some() =>
-            {
+            Some(NbtValue::Compound(state)) if field(state, "name").is_some() => {
                 Some(NbtValue::Compound(state.clone()))
             }
             Some(NbtValue::Compound(_)) | None => None,
