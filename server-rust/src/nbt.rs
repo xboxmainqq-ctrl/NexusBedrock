@@ -3,7 +3,7 @@
 
 const MAX_NBT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_NBT_DEPTH: usize = 64;
-const MAX_COLLECTION_ITEMS: usize = 1_000_000;
+const MAX_COLLECTION_ITEMS: usize = 262_144;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum NbtValue {
@@ -93,7 +93,11 @@ fn write_string(out: &mut Vec<u8>, value: &str) -> Result<(), NbtError> {
 
 fn write_payload(out: &mut Vec<u8>, value: &NbtValue, depth: usize) -> Result<(), NbtError> {
     if depth > MAX_NBT_DEPTH || out.len() > MAX_NBT_BYTES {
-        return Err(if depth > MAX_NBT_DEPTH { NbtError::DepthLimit } else { NbtError::LengthLimit });
+        return Err(if depth > MAX_NBT_DEPTH {
+            NbtError::DepthLimit
+        } else {
+            NbtError::LengthLimit
+        });
     }
     match value {
         NbtValue::Byte(v) => out.push(*v as u8),
@@ -108,7 +112,9 @@ fn write_payload(out: &mut Vec<u8>, value: &NbtValue, depth: usize) -> Result<()
         }
         NbtValue::String(v) => write_string(out, v)?,
         NbtValue::List(values) => {
-            if values.len() > MAX_COLLECTION_ITEMS { return Err(NbtError::LengthLimit); }
+            if values.len() > MAX_COLLECTION_ITEMS {
+                return Err(NbtError::LengthLimit);
+            }
             let element_type = values.first().map_or(0, NbtValue::tag_id);
             if values.iter().any(|value| value.tag_id() != element_type) {
                 return Err(NbtError::MixedListTypes);
@@ -120,7 +126,9 @@ fn write_payload(out: &mut Vec<u8>, value: &NbtValue, depth: usize) -> Result<()
             }
         }
         NbtValue::Compound(entries) => {
-            if entries.len() > MAX_COLLECTION_ITEMS { return Err(NbtError::LengthLimit); }
+            if entries.len() > MAX_COLLECTION_ITEMS {
+                return Err(NbtError::LengthLimit);
+            }
             for (name, value) in entries {
                 out.push(value.tag_id());
                 write_string(out, name)?;
@@ -130,19 +138,25 @@ fn write_payload(out: &mut Vec<u8>, value: &NbtValue, depth: usize) -> Result<()
         }
         NbtValue::IntArray(values) => {
             write_len(out, values.len())?;
-            for value in values { out.extend_from_slice(&value.to_le_bytes()); }
+            for value in values {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
         }
         NbtValue::LongArray(values) => {
             write_len(out, values.len())?;
             for value in values { out.extend_from_slice(&value.to_le_bytes()); }
         }
     }
-    if out.len() > MAX_NBT_BYTES { return Err(NbtError::LengthLimit); }
+    if out.len() > MAX_NBT_BYTES {
+        return Err(NbtError::LengthLimit);
+    }
     Ok(())
 }
 
 fn write_len(out: &mut Vec<u8>, len: usize) -> Result<(), NbtError> {
-    if len > MAX_COLLECTION_ITEMS { return Err(NbtError::LengthLimit); }
+    if len > MAX_COLLECTION_ITEMS {
+        return Err(NbtError::LengthLimit);
+    }
     let len = i32::try_from(len).map_err(|_| NbtError::LengthLimit)?;
     out.extend_from_slice(&len.to_le_bytes());
     Ok(())
@@ -156,19 +170,32 @@ struct Cursor<'a> {
 impl<'a> Cursor<'a> {
     fn take(&mut self, len: usize) -> Result<&'a [u8], NbtError> {
         let end = self.offset.checked_add(len).ok_or(NbtError::LengthLimit)?;
-        let slice = self.bytes.get(self.offset..end).ok_or(NbtError::UnexpectedEof)?;
+        let slice = self
+            .bytes
+            .get(self.offset..end)
+            .ok_or(NbtError::UnexpectedEof)?;
         self.offset = end;
         Ok(slice)
     }
 
-    fn read_u8(&mut self) -> Result<u8, NbtError> { Ok(self.take(1)?[0]) }
-    fn read_i16(&mut self) -> Result<i16, NbtError> { Ok(i16::from_le_bytes(self.take(2)?.try_into().unwrap())) }
-    fn read_i32(&mut self) -> Result<i32, NbtError> { Ok(i32::from_le_bytes(self.take(4)?.try_into().unwrap())) }
-    fn read_i64(&mut self) -> Result<i64, NbtError> { Ok(i64::from_le_bytes(self.take(8)?.try_into().unwrap())) }
+    fn read_u8(&mut self) -> Result<u8, NbtError> {
+        Ok(self.take(1)?[0])
+    }
+    fn read_i16(&mut self) -> Result<i16, NbtError> {
+        Ok(i16::from_le_bytes(self.take(2)?.try_into().unwrap()))
+    }
+    fn read_i32(&mut self) -> Result<i32, NbtError> {
+        Ok(i32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    }
+    fn read_i64(&mut self) -> Result<i64, NbtError> {
+        Ok(i64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+    }
 
     fn read_len(&mut self) -> Result<usize, NbtError> {
         let len = self.read_i32()?;
-        if len < 0 || len as usize > MAX_COLLECTION_ITEMS { return Err(NbtError::LengthLimit); }
+        if len < 0 || len as usize > MAX_COLLECTION_ITEMS {
+            return Err(NbtError::LengthLimit);
+        }
         Ok(len as usize)
     }
 
@@ -178,7 +205,9 @@ impl<'a> Cursor<'a> {
     }
 
     fn read_payload(&mut self, tag: u8, depth: usize) -> Result<NbtValue, NbtError> {
-        if depth > MAX_NBT_DEPTH { return Err(NbtError::DepthLimit); }
+        if depth > MAX_NBT_DEPTH {
+            return Err(NbtError::DepthLimit);
+        }
         Ok(match tag {
             1 => NbtValue::Byte(self.read_u8()? as i8),
             2 => NbtValue::Short(self.read_i16()?),
@@ -194,33 +223,45 @@ impl<'a> Cursor<'a> {
             9 => {
                 let element_type = self.read_u8()?;
                 let len = self.read_len()?;
-                if element_type == 0 && len != 0 { return Err(NbtError::InvalidTag(element_type)); }
+                if element_type == 0 && len != 0 {
+                    return Err(NbtError::InvalidTag(element_type));
+                }
                 let mut values = Vec::with_capacity(len);
-                for _ in 0..len { values.push(self.read_payload(element_type, depth + 1)?); }
+                for _ in 0..len {
+                    values.push(self.read_payload(element_type, depth + 1)?);
+                }
                 NbtValue::List(values)
             }
             10 => {
                 let mut entries = Vec::new();
                 loop {
                     let child_tag = self.read_u8()?;
-                    if child_tag == 0 { break; }
+                    if child_tag == 0 {
+                        break;
+                    }
                     let name = self.read_string()?;
                     let value = self.read_payload(child_tag, depth + 1)?;
                     entries.push((name, value));
-                    if entries.len() > MAX_COLLECTION_ITEMS { return Err(NbtError::LengthLimit); }
+                    if entries.len() > MAX_COLLECTION_ITEMS {
+                        return Err(NbtError::LengthLimit);
+                    }
                 }
                 NbtValue::Compound(entries)
             }
             11 => {
                 let len = self.read_len()?;
                 let mut values = Vec::with_capacity(len);
-                for _ in 0..len { values.push(self.read_i32()?); }
+                for _ in 0..len {
+                    values.push(self.read_i32()?);
+                }
                 NbtValue::IntArray(values)
             }
             12 => {
                 let len = self.read_len()?;
                 let mut values = Vec::with_capacity(len);
-                for _ in 0..len { values.push(self.read_i64()?); }
+                for _ in 0..len {
+                    values.push(self.read_i64()?);
+                }
                 NbtValue::LongArray(values)
             }
             other => return Err(NbtError::InvalidTag(other)),
@@ -238,7 +279,10 @@ mod tests {
             ("name".into(), NbtValue::String("minecraft:stone".into())),
             ("count".into(), NbtValue::Int(4096)),
             ("enabled".into(), NbtValue::Byte(1)),
-            ("values".into(), NbtValue::List(vec![NbtValue::Short(-2), NbtValue::Short(300)])),
+            (
+                "values".into(),
+                NbtValue::List(vec![NbtValue::Short(-2), NbtValue::Short(300)]),
+            ),
         ]);
         let encoded = encode_root("", &root).unwrap();
         assert_eq!(&encoded[..3], &[10, 0, 0]);
@@ -261,6 +305,9 @@ mod tests {
 
     #[test]
     fn rejects_non_compound_root() {
-        assert_eq!(encode_root("", &NbtValue::Int(1)), Err(NbtError::RootMustBeCompound));
+        assert_eq!(
+            encode_root("", &NbtValue::Int(1)),
+            Err(NbtError::RootMustBeCompound)
+        );
     }
 }
