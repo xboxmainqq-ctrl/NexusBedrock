@@ -55,12 +55,7 @@ pub fn sub_chunk_key(x: i32, z: i32, section_y: i8) -> [u8; 10] {
 }
 
 /// Encodes a key for a non-Overworld dimension (dimension ID is LE i32).
-pub fn dimension_chunk_key(
-    x: i32,
-    z: i32,
-    dimension: i32,
-    kind: BedrockKeyType,
-) -> [u8; 13] {
+pub fn dimension_chunk_key(x: i32, z: i32, dimension: i32, kind: BedrockKeyType) -> [u8; 13] {
     let mut key = [0; 13];
     key[..8].copy_from_slice(&chunk_coordinates(x, z));
     key[8..12].copy_from_slice(&dimension.to_le_bytes());
@@ -69,12 +64,7 @@ pub fn dimension_chunk_key(
 }
 
 /// Encodes a non-Overworld sub-chunk key.
-pub fn dimension_sub_chunk_key(
-    x: i32,
-    z: i32,
-    dimension: i32,
-    section_y: i8,
-) -> [u8; 14] {
+pub fn dimension_sub_chunk_key(x: i32, z: i32, dimension: i32, section_y: i8) -> [u8; 14] {
     let mut key = [0; 14];
     key[..13].copy_from_slice(&dimension_chunk_key(
         x,
