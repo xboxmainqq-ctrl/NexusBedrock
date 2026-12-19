@@ -128,8 +128,7 @@ mod tests {
     #[test]
     fn batch_updates_are_visible_atomically() {
         let directory = tempfile::tempdir().expect("temporary world directory");
-        let database =
-            BedrockDatabase::open(directory.path().join("db")).expect("open database");
+        let database = BedrockDatabase::open(directory.path().join("db")).expect("open database");
         let mut batch = WriteBatch::new();
         batch.put(Bytes::from_static(b"first"), Bytes::from_static(b"one"));
         batch.put(Bytes::from_static(b"second"), Bytes::from_static(b"two"));
