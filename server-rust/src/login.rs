@@ -308,6 +308,18 @@ mod tests {
     }
 
     #[test]
+    fn rejects_non_string_multiplayer_token() {
+        let json = br#"{"Certificate":{"chain":["legacy.jwt"]},"Token":7}"#;
+        assert_eq!(
+            parse_connection_request(&connection_request(
+                json,
+                b"header.payload.signature"
+            )),
+            Err(LoginRequestError::InvalidMultiplayerToken)
+        );
+    }
+
+    #[test]
     fn rejects_truncated_and_oversized_login_request_parts() {
         assert_eq!(
             parse_connection_request(&[1, 0, 0]),
