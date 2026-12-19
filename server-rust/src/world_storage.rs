@@ -126,9 +126,6 @@ pub fn save_chunk_metadata(
     };
 
     let mut batch = WriteBatch::new();
-    // Extra-block records have now been folded into the second sub-chunk layer.
-    batch.delete(Bytes::from(block_extra_data_key));
-
     batch.put(
         Bytes::from(version_key),
         Bytes::from_static(&[CURRENT_LEVEL_CHUNK_VERSION]),
@@ -514,6 +511,8 @@ where
         )
     };
     let mut batch = WriteBatch::new();
+    // Extra-block records have now been folded into the second sub-chunk layer.
+    batch.delete(Bytes::from(block_extra_data_key));
     for section_y in min_section_y..=max_section_y {
         let key = if dimension_id == 0 {
             sub_chunk_key(chunk_x, chunk_z, section_y).to_vec()
