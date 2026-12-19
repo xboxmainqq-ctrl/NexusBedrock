@@ -150,7 +150,7 @@ pub fn parse_detached_fingerprints_jws(value: &str) -> Result<DetachedJws, SdpEr
     if algorithm != "ES384" {
         return Err(SdpError::UnsupportedJwsAlgorithm);
     }
-    if header.get("crit").is_some() || header.get("b64").is_some_and(|v| v == false) {
+    if header.get("crit").is_some() || header.get("b64").is_some() {
         return Err(SdpError::InvalidDetachedJws);
     }
     let signature = URL_SAFE_NO_PAD
@@ -272,7 +272,11 @@ mod tests {
     use super::*;
 
     const DIGEST: &str = "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F";
-    const OFFER: &str = concat!("v=0\r\ns=-\r\na=fingerprint:sha-256 ", "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F", "\r\na=identity:YWJj\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n");
+    const OFFER: &str = concat!(
+        "v=0\r\ns=-\r\na=fingerprint:sha-256 ",
+        "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F",
+        "\r\na=identity:YWJj\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+    );
 
     #[test]
     fn extracts_identity_and_fingerprint_and_strips_identity() {
@@ -356,7 +360,7 @@ mod tests {
         }];
         assert_eq!(
             canonical_fingerprint_payload(&fingerprints).unwrap(),
-            format!(r#"{{"fingerprint":[{{"algorithm":"sha-256","digest":"{}"}}]}}"#, DIGEST)
+            format!(\n                r#"{{"fingerprint":[{{"algorithm":"sha-256","digest":"{}"}}]}}"#,\n                DIGEST\n            )
         );
     }
 
