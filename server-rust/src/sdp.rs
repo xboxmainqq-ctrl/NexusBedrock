@@ -350,7 +350,7 @@ mod tests {
         }];
         assert_eq!(
             canonical_fingerprint_payload(&fingerprints).unwrap(),
-            r#"{"fingerprint":[{"algorithm":"sha-256","digest":"AA:BB:01"}]}"#
+            format!(r#"{{"fingerprint":[{{"algorithm":"sha-256","digest":"{}"}}]}}"#, DIGEST)
         );
     }
 
