@@ -1,7 +1,9 @@
 //! Connects the Bedrock sub-chunk codec to native LevelDB keys and values.
 
 use crate::bedrock_database::{BedrockDatabase, StorageError};
-use crate::block_ticks::{decode_block_tick_queue, encode_block_tick_queue, BlockTickError, PendingBlockTick};
+use crate::block_ticks::{
+    decode_block_tick_queue, encode_block_tick_queue, BlockTickError, PendingBlockTick,
+};
 use crate::chunk_state::{
     deserialize_finalization_state, serialize_finalization_state, ChunkState, ChunkStateError,
     CURRENT_LEVEL_CHUNK_VERSION, CURRENT_LEVEL_LEGACY_CHUNK_VERSION,
@@ -418,18 +420,12 @@ where
     let pending_ticks_key = if dimension_id == 0 {
         chunk_key(chunk_x, chunk_z, BedrockKeyType::PendingTicks).to_vec()
     } else {
-        dimension_chunk_key(
-            chunk_x,
-            chunk_z,
-            dimension_id,
-            BedrockKeyType::PendingTicks,
-        )
-        .to_vec()
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::PendingTicks).to_vec()
     };
     let pending_ticks = match database.get(&pending_ticks_key)? {
-        Some(value) if !value.is_empty() => Some(
-            decode_block_tick_queue(&value).map_err(WorldStorageError::BlockTicks)?,
-        ),
+        Some(value) if !value.is_empty() => {
+            Some(decode_block_tick_queue(&value).map_err(WorldStorageError::BlockTicks)?)
+        }
         _ => None,
     };
 
@@ -545,13 +541,7 @@ where
     let pending_ticks_key = if dimension_id == 0 {
         chunk_key(chunk_x, chunk_z, BedrockKeyType::PendingTicks).to_vec()
     } else {
-        dimension_chunk_key(
-            chunk_x,
-            chunk_z,
-            dimension_id,
-            BedrockKeyType::PendingTicks,
-        )
-        .to_vec()
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::PendingTicks).to_vec()
     };
     let mut batch = WriteBatch::new();
     // Extra-block records have now been folded into the second sub-chunk layer.
