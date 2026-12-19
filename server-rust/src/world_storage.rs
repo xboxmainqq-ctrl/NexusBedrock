@@ -1844,7 +1844,21 @@ mod tests {
             block_entities: block_entities.clone(),
             actor_records: Some(vec![actor.clone()]),
             legacy_entities: Vec::new(),
-            pending_ticks: None,
+            pending_ticks: Some(vec![PendingBlockTick {
+                x: -7,
+                y: 66,
+                z: 12,
+                delay: 24,
+                priority: 2,
+                block_state: Some(NbtValue::Compound(vec![
+                    ("name".into(), NbtValue::String("minecraft:redstone_wire".into())),
+                    ("states".into(), NbtValue::Compound(vec![(
+                        "redstone_north".into(),
+                        NbtValue::String("side".into()),
+                    )])),
+                ])),
+                legacy_tile_id: None,
+            }]),
         };
 
         save_chunk_column_snapshot(
@@ -1883,6 +1897,7 @@ mod tests {
         assert_eq!(loaded.block_entities, block_entities);
         assert_eq!(loaded.actor_records, Some(vec![actor]));
         assert!(loaded.legacy_entities.is_empty());
+        assert_eq!(loaded.pending_ticks, snapshot.pending_ticks);
     }
 
     #[test]
