@@ -483,9 +483,9 @@ where
         let mut entity = entity.clone();
         if normalize_for_nukkit_load(
             &mut entity,
-            can_create_entity,
-            identifier_to_nukkit_id,
-            resolve_block_state,
+            &mut *can_create_entity,
+            &mut *identifier_to_nukkit_id,
+            &mut *resolve_block_state,
         ) == EntityNbtLoadStatus::Loadable
         {
             loadable.push(entity);
