@@ -90,9 +90,12 @@ of an incoming SDP document. It enforces a 256 KiB input limit, extracts
 fingerprint attributes and a single identity attribute, and produces an SDP
 copy with the identity line removed before it is handed to WebRTC.
 
-This is deliberately only a parsing boundary. It does **not** decode or
-validate the identity envelope, verify the GameServerToken JWT, verify the
-detached fingerprint JWS, or authorize a player. Signaling must remain
+This is deliberately only a parsing boundary. The module now decodes the
+bounded identity envelope and structurally parses the detached JWS protected
+header (currently accepting ES384 and its 96-byte compact signature form).
+It still does **not** verify the GameServerToken JWT against Minecraft auth
+service public keys, verify the detached JWS cryptographically against the
+validated `cpk`, or authorize a player. Signaling must remain
 disabled until those cryptographic checks and server-side identity signing
 are implemented.
 
