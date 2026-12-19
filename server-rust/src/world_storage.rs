@@ -210,7 +210,6 @@ pub fn load_chunk_data2d(
     Ok(Some((height_map, biome_ids)))
 }
 
-
 /// Loads the concatenated little-endian NBT compounds stored under Nukkit's BLOCK_ENTITIES key.
 pub fn load_block_entities(
     database: &BedrockDatabase,
@@ -258,8 +257,13 @@ pub fn save_block_entities(
     let key = if dimension_id == 0 {
         chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockEntities).to_vec()
     } else {
-        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::BlockEntities)
-            .to_vec()
+        dimension_chunk_key(
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            BedrockKeyType::BlockEntities,
+        )
+        .to_vec()
     };
     if entities.is_empty() {
         database.delete(&key, sync)?;
