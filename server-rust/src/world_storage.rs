@@ -1595,6 +1595,7 @@ mod tests {
             }])
         );
     }
+
     #[test]
     fn chunk_column_loader_rejects_versions_without_a_nukkit_serializer() {
         let directory = tempfile::tempdir().expect("temporary world");
@@ -1606,7 +1607,16 @@ mod tests {
             .unwrap();
 
         assert!(matches!(
-            load_chunk_column_snapshot(&database, -1, 2, 0, -4, 19, |_, _| Some(0), |_, _| 0,),
+            load_chunk_column_snapshot(
+                &database,
+                -1,
+                2,
+                0,
+                -4,
+                19,
+                |_, _| Some(0),
+                |_, _| 0,
+            ),
             Err(WorldStorageError::UnsupportedChunkVersion(2))
         ));
     }
