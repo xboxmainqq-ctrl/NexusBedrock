@@ -6,6 +6,7 @@ mod nethernet;
 mod network_settings;
 mod server;
 mod status;
+mod webrtc_transport;
 
 fn main() {
     if let Err(error) = server::run() {
