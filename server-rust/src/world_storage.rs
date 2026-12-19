@@ -221,8 +221,13 @@ pub fn load_block_entities(
     let key = if dimension_id == 0 {
         chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockEntities).to_vec()
     } else {
-        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::BlockEntities)
-            .to_vec()
+        dimension_chunk_key(
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            BedrockKeyType::BlockEntities,
+        )
+        .to_vec()
     };
     let Some(value) = database.get(&key)? else {
         return Ok(Vec::new());
@@ -471,12 +476,8 @@ mod tests {
                 ("x".into(), NbtValue::Int(1)),
             ]),
         ];
-        save_block_entities(&database, -1, 2, 0, &entities, true)
-            .expect("save block entities");
-        assert_eq!(
-            load_block_entities(&database, -1, 2, 0).unwrap(),
-            entities
-        );
+        save_block_entities(&database, -1, 2, 0, &entities, true).expect("save block entities");
+        assert_eq!(load_block_entities(&database, -1, 2, 0).unwrap(), entities);
         save_block_entities(&database, -1, 2, 0, &[], true).expect("delete block entities");
         assert!(load_block_entities(&database, -1, 2, 0).unwrap().is_empty());
     }
