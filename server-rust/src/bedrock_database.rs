@@ -6,7 +6,7 @@
 //! encoding and avoids emitting zlib-wrapped blocks where Bedrock commonly
 //! expects raw DEFLATE (compression tag 4).
 
-use bedrock_leveldb::{Db, OpenOptions, CompressionPolicy, WriteBatch, WriteOptions};
+use bedrock_leveldb::{CompressionPolicy, Db, OpenOptions, WriteBatch, WriteOptions};
 use bytes::Bytes;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -80,7 +80,8 @@ impl BedrockDatabase {
 
     /// Deletes a raw key.
     pub fn delete(&self, key: &[u8], sync: bool) -> Result<(), StorageError> {
-        self.inner.delete(Bytes::copy_from_slice(key), WriteOptions { sync })?;
+        self.inner
+            .delete(Bytes::copy_from_slice(key), WriteOptions { sync })?;
         Ok(())
     }
 
@@ -108,23 +109,38 @@ mod tests {
         let key = b"\x01\x00\x00\x00\x02\x00\x00\x00v";
         {
             let database = BedrockDatabase::open(&db_path).expect("open database");
-            database.put(key, b"chunk-version", true).expect("write value");
+            database
+                .put(key, b"chunk-version", true)
+                .expect("write value");
             database.flush().expect("flush table");
-            assert_eq!(database.get(key).expect("read value").as_deref(), Some(&b"chunk-version"[..]));
+            assert_eq!(
+                database.get(key).expect("read value").as_deref(),
+                Some(&b"chunk-version"[..])
+            );
         }
         let reopened = BedrockDatabase::open(&db_path).expect("reopen database");
-        assert_eq!(reopened.get(key).expect("read persisted value").as_deref(), Some(&b"chunk-version"[..]));
+        assert_eq!(
+            reopened.get(key).expect("read persisted value").as_deref(),
+            Some(&b"chunk-version"[..])
+        );
     }
 
     #[test]
     fn batch_updates_are_visible_atomically() {
         let directory = tempfile::tempdir().expect("temporary world directory");
-        let database = BedrockDatabase::open(directory.path().join("db")).expect("open database");
+        let database =
+            BedrockDatabase::open(directory.path().join("db")).expect("open database");
         let mut batch = WriteBatch::new();
         batch.put(Bytes::from_static(b"first"), Bytes::from_static(b"one"));
         batch.put(Bytes::from_static(b"second"), Bytes::from_static(b"two"));
         database.write_batch(batch, true).expect("write batch");
-        assert_eq!(database.get(b"first").expect("read first").as_deref(), Some(&b"one"[..]));
-        assert_eq!(database.get(b"second").expect("read second").as_deref(), Some(&b"two"[..]));
+        assert_eq!(
+            database.get(b"first").expect("read first").as_deref(),
+            Some(&b"one"[..])
+        );
+        assert_eq!(
+            database.get(b"second").expect("read second").as_deref(),
+            Some(&b"two"[..])
+        );
     }
 }
