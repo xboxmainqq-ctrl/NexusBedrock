@@ -198,9 +198,9 @@ pub fn verify_detached_fingerprints_jws(
 fn is_sha256_digest(value: &str) -> bool {
     let octets: Vec<&str> = value.split(':').collect();
     octets.len() == 32
-        && octets.iter().all(|octet| {
-            octet.len() == 2 && octet.bytes().all(|byte| byte.is_ascii_hexdigit())
-        })
+        && octets
+            .iter()
+            .all(|octet| octet.len() == 2 && octet.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 /// Build the canonical JSON payload required by NetherNet's detached JWS.
@@ -387,17 +387,10 @@ mod tests {
         let encoded_payload = URL_SAFE_NO_PAD.encode(payload.as_bytes());
         let signing_input = format!("{header}.{encoded_payload}");
         let signature: Signature = signing_key.sign(signing_input.as_bytes());
-        let compact = format!(
-            "{header}..{}",
-            URL_SAFE_NO_PAD.encode(signature.to_bytes())
-        );
+        let compact = format!("{header}..{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()));
 
         assert_eq!(
-            verify_detached_fingerprints_jws(
-                &compact,
-                &fingerprints,
-                public_key_der.as_bytes(),
-            ),
+            verify_detached_fingerprints_jws(&compact, &fingerprints, public_key_der.as_bytes(),),
             Ok(())
         );
 
@@ -406,11 +399,7 @@ mod tests {
             digest: format!("FF:{}", &DIGEST[3..]),
         }];
         assert_eq!(
-            verify_detached_fingerprints_jws(
-                &compact,
-                &changed,
-                public_key_der.as_bytes(),
-            ),
+            verify_detached_fingerprints_jws(&compact, &changed, public_key_der.as_bytes(),),
             Err(SdpError::InvalidSignature)
         );
     }
