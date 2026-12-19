@@ -17,12 +17,13 @@ use crate::subchunk::{
 };
 use bedrock_leveldb::WriteBatch;
 use bytes::Bytes;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug)]
 pub enum WorldStorageError {
     InvalidData2dLength(usize),
     InvalidData3dLength(usize),
+    InvalidSectionRange { min: i8, max: i8 },
     Database(StorageError),
     SubChunk(SubChunkError),
     ChunkState(ChunkStateError),
@@ -39,6 +40,9 @@ impl std::fmt::Display for WorldStorageError {
             }
             Self::InvalidData3dLength(length) => {
                 write!(formatter, "invalid DATA_3D length: {length}")
+            }
+            Self::InvalidSectionRange { min, max } => {
+                write!(formatter, "invalid sub-chunk section range: {min}..={max}")
             }
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
             Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
@@ -184,6 +188,24 @@ pub struct ChunkColumnHeader {
     pub state: ChunkState,
 }
 
+/// Raw, fully assembled persistence snapshot for one Nukkit-MOT chunk column.
+///
+/// The 3D biome representation takes precedence over DATA_2D, matching the
+/// provider load order. Entity actor records and legacy entity tags are kept
+/// separately so a later entity decoder can apply Nukkit-MOT's fallback rules.
+#[derive(Debug, Clone)]
+pub struct ChunkColumnSnapshot {
+    pub header: ChunkColumnHeader,
+    pub needs_rewrite: bool,
+    pub subchunks: BTreeMap<i8, Vec<PalettedStorage>>,
+    pub height_map: [u16; 256],
+    pub biomes_2d: Option<[u8; 256]>,
+    pub biomes_3d: Option<Vec<PalettedStorage>>,
+    pub block_entities: Vec<NbtValue>,
+    pub actor_records: Option<Vec<ActorRecord>>,
+    pub legacy_entities: Vec<NbtValue>,
+}
+
 /// Loads version and finalization state together; absent version means no chunk column.
 pub fn load_chunk_column_header(
     database: &BedrockDatabase,
@@ -196,6 +218,93 @@ pub fn load_chunk_column_header(
     };
     let state = load_chunk_state(database, chunk_x, chunk_z, dimension_id)?;
     Ok(Some(ChunkColumnHeader { version, state }))
+}
+
+/// Loads a complete persisted column in the same broad order as Nukkit-MOT's readChunk.
+///
+/// Section bounds are inclusive section-Y coordinates from the active dimension.
+/// The caller supplies block-state mappings because the persisted palettes contain
+/// vanilla state NBT, while old sub-chunks contain numeric legacy block IDs.
+pub fn load_chunk_column_snapshot<F, L>(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    min_section_y: i8,
+    max_section_y: i8,
+    mut runtime_for_state: F,
+    mut runtime_for_legacy: L,
+) -> Result<Option<ChunkColumnSnapshot>, WorldStorageError>
+where
+    F: FnMut(usize, &NbtValue) -> Option<u32>,
+    L: FnMut(u16, u8) -> u32,
+{
+    if min_section_y > max_section_y {
+        return Err(WorldStorageError::InvalidSectionRange {
+            min: min_section_y,
+            max: max_section_y,
+        });
+    }
+
+    let Some(header) = load_chunk_column_header(database, chunk_x, chunk_z, dimension_id)? else {
+        return Ok(None);
+    };
+
+    let section_count =
+        (i16::from(max_section_y) - i16::from(min_section_y) + 1) as usize;
+    let mut subchunks = BTreeMap::new();
+    for section_y in min_section_y..=max_section_y {
+        if let Some((_, layers)) = load_subchunk_compatible(
+            database,
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            section_y,
+            |layer, state| runtime_for_state(layer, state),
+            |block_id, metadata| runtime_for_legacy(block_id, metadata),
+        )? {
+            // Nukkit-MOT associates the decoded section with the key's Y coordinate;
+            // the Y byte in the version-9 envelope is not used by its chunk loader.
+            subchunks.insert(section_y, layers);
+        }
+    }
+
+    let data3d = load_chunk_data3d(
+        database,
+        chunk_x,
+        chunk_z,
+        dimension_id,
+        section_count,
+    )?;
+    let (height_map, biomes_2d, biomes_3d) = match data3d {
+        Some((height_map, biomes_3d)) => (height_map, None, Some(biomes_3d)),
+        None => {
+            let (height_map, biomes_2d) = load_chunk_data2d(
+                database,
+                chunk_x,
+                chunk_z,
+                dimension_id,
+            )?
+            .unwrap_or(([0; 256], [0; 256]));
+            (height_map, Some(biomes_2d), None)
+        }
+    };
+
+    let block_entities = load_block_entities(database, chunk_x, chunk_z, dimension_id)?;
+    let actor_records = load_actor_records(database, chunk_x, chunk_z, dimension_id)?;
+    let legacy_entities = load_legacy_entities(database, chunk_x, chunk_z, dimension_id)?;
+
+    Ok(Some(ChunkColumnSnapshot {
+        header,
+        needs_rewrite: header.version < 7,
+        subchunks,
+        height_map,
+        biomes_2d,
+        biomes_3d,
+        block_entities,
+        actor_records,
+        legacy_entities,
+    }))
 }
 
 /// Persists Nukkit-MOT's legacy 2D height map and biome column (256 LE u16 heights + 256 biome bytes).
@@ -1024,6 +1133,90 @@ mod tests {
                 state: ChunkState::Finished,
             })
         );
+    }
+
+    #[test]
+    fn loads_chunk_column_snapshot_from_legacy_section_and_data2d() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        save_chunk_metadata(&database, -3, 8, 0, ChunkState::Populated, true)
+            .expect("save chunk metadata");
+
+        database
+            .put(
+                &chunk_key(-3, 8, BedrockKeyType::Version),
+                &[6],
+                true,
+            )
+            .unwrap();
+
+        let mut height_map = [0u16; 256];
+        let mut biome_ids = [0u8; 256];
+        height_map[0] = 250;
+        biome_ids[0] = 7;
+        save_chunk_data2d(
+            &database,
+            -3,
+            8,
+            0,
+            &height_map,
+            &biome_ids,
+            true,
+        )
+        .unwrap();
+
+        let mut legacy_subchunk = vec![0];
+        let mut block_ids = [0u8; 4096];
+        let mut metadata = [0u8; 2048];
+        block_ids[19] = 5;
+        metadata[19 >> 1] = 0x30;
+        legacy_subchunk.extend_from_slice(&block_ids);
+        legacy_subchunk.extend_from_slice(&metadata);
+        database
+            .put(&sub_chunk_key(-3, 8, -1), &legacy_subchunk, true)
+            .unwrap();
+
+        let block_entities = vec![NbtValue::Compound(vec![(
+            "id".into(),
+            NbtValue::String("Chest".into()),
+        )])];
+        save_block_entities(&database, -3, 8, 0, &block_entities, true).unwrap();
+
+        let legacy_entities = vec![NbtValue::Compound(vec![(
+            "id".into(),
+            NbtValue::String("minecraft:pig".into()),
+        )])];
+        save_legacy_entities(&database, -3, 8, 0, &legacy_entities, true).unwrap();
+
+        let actor = ActorRecord {
+            storage_key: actor_key_from_unique_id(42),
+            raw_nbt: vec![10, 0, 0, 0],
+        };
+        save_actor_records(&database, -3, 8, 0, &[actor.clone()], true).unwrap();
+
+        let column = load_chunk_column_snapshot(
+            &database,
+            -3,
+            8,
+            0,
+            -1,
+            0,
+            |_, _| None,
+            |id, data| u32::from(id) * 16 + u32::from(data),
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(column.header.version, 6);
+        assert!(column.needs_rewrite);
+        assert_eq!(column.subchunks[&-1][0].get(19).unwrap(), 83);
+        assert_eq!(column.subchunks.len(), 1);
+        assert_eq!(column.height_map, height_map);
+        assert_eq!(column.biomes_2d, Some(biome_ids));
+        assert!(column.biomes_3d.is_none());
+        assert_eq!(column.block_entities, block_entities);
+        assert_eq!(column.actor_records, Some(vec![actor]));
+        assert_eq!(column.legacy_entities, legacy_entities);
     }
 
     #[test]
