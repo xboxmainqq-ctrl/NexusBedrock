@@ -557,6 +557,7 @@ mod tests {
             block_entities: Vec::new(),
             actor_records: None,
             legacy_entities: Vec::new(),
+            pending_ticks: None,
         };
 
         world.restore_chunk_column_blocks(-1, 3, &snapshot).unwrap();
@@ -605,6 +606,7 @@ mod tests {
             block_entities: Vec::new(),
             actor_records: None,
             legacy_entities: Vec::new(),
+            pending_ticks: None,
         };
 
         world
@@ -684,6 +686,7 @@ mod tests {
             block_entities: Vec::new(),
             actor_records: None,
             legacy_entities: Vec::new(),
+            pending_ticks: None,
         };
 
         assert_eq!(
@@ -726,6 +729,7 @@ mod tests {
             )])],
             actor_records: None,
             legacy_entities: Vec::new(),
+            pending_ticks: None,
         };
         base.subchunks.insert(0, vec![PalettedStorage::new(99)]);
 
@@ -771,6 +775,7 @@ mod tests {
             block_entities: Vec::new(),
             actor_records: None,
             legacy_entities: Vec::new(),
+            pending_ticks: None,
         };
 
         assert_eq!(
