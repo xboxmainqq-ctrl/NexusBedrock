@@ -7,9 +7,10 @@
 use std::sync::Arc;
 
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
+use tokio::sync::Notify;
 use webrtc::peer_connection::{
-    sdp::RTCSessionDescription, PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler,
-    RTCConfigurationBuilder,
+    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
+    RTCIceGatheringState, RTCSessionDescription,
 };
 
 use crate::auth::verify_client_identity;
@@ -23,10 +24,18 @@ const RELIABLE_CHANNEL: &str = "ReliableDataChannel";
 const UNRELIABLE_CHANNEL: &str = "UnreliableDataChannel";
 
 #[derive(Clone)]
-struct NexoraPeerEvents;
+struct NexoraPeerEvents {
+    gathering_complete: Arc<Notify>,
+}
 
 #[async_trait::async_trait]
 impl PeerConnectionEventHandler for NexoraPeerEvents {
+    async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        if state == RTCIceGatheringState::Complete {
+            self.gathering_complete.notify_one();
+        }
+    }
+
     async fn on_data_channel(&self, channel: Arc<dyn DataChannel>) {
         tokio::spawn(async move {
             let label = match channel.label().await {
@@ -125,17 +134,20 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
 /// validated by label and their NetherNet framing is decoded. This function
 /// does not accept an SDP offer or authenticate a Minecraft client.
 pub async fn build_peer_connection(
-) -> Result<impl PeerConnection, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<(impl PeerConnection, Arc<Notify>), Box<dyn std::error::Error + Send + Sync>> {
     let configuration = RTCConfigurationBuilder::default().build();
+    let gathering_complete = Arc::new(Notify::new());
 
     let peer = PeerConnectionBuilder::new()
         .with_configuration(configuration)
-        .with_handler(Arc::new(NexoraPeerEvents))
+        .with_handler(Arc::new(NexoraPeerEvents {
+            gathering_complete: gathering_complete.clone(),
+        }))
         .with_udp_addrs(vec!["0.0.0.0:0"])
         .build()
         .await?;
 
-    Ok(peer)
+    Ok((peer, gathering_complete))
 }
 
 /// Authenticate a NetherNet offer, negotiate a WebRTC answer, wait for complete
@@ -145,6 +157,7 @@ pub async fn build_peer_connection(
 /// authorization service. No token-provided key URL is ever followed.
 pub async fn create_authenticated_answer(
     peer: &impl PeerConnection,
+    gathering_complete: &Notify,
     offer_sdp: &str,
     server_identity: &ServerIdentity,
     trusted_jwks_json: &str,
@@ -171,11 +184,12 @@ pub async fn create_authenticated_answer(
     peer.set_remote_description(remote_offer).await?;
 
     let answer = peer.create_answer(None).await?;
-    let mut gathering_complete = peer.gathering_complete_promise().await;
+    let gathering_finished = gathering_complete.notified();
+    tokio::pin!(gathering_finished);
     peer.set_local_description(answer).await?;
     tokio::time::timeout(
         std::time::Duration::from_secs(20),
-        gathering_complete.recv(),
+        gathering_finished,
     )
     .await
     .map_err(|_| "ICE gathering timed out")?;
