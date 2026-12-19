@@ -344,7 +344,7 @@ pub fn load_chunk_data2d(
         *height = u16::from_le_bytes([value[offset], value[offset + 1]]);
     }
     let mut biome_ids = [0u8; 256];
-    biome_ids.copy_from_slice(&value[512..]);
+    biome_ids.copy_from_slice(&value[512..768]);
     Ok(Some((height_map, biome_ids)))
 }
 
@@ -887,6 +887,11 @@ mod tests {
         biomes[0] = 7;
         biomes[255] = 42;
         save_chunk_data2d(&database, -2, 9, 0, &heights, &biomes, true).expect("save DATA_2D");
+        let key = chunk_key(-2, 9, BedrockKeyType::Data2d);
+        let mut extended = database.get(&key).unwrap().unwrap().to_vec();
+        extended.extend_from_slice(&[0xaa, 0xbb]);
+        database.put(&key, &extended, true).unwrap();
+
         let (loaded_heights, loaded_biomes) =
             load_chunk_data2d(&database, -2, 9, 0).unwrap().unwrap();
         assert_eq!(loaded_heights, heights);
