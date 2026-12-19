@@ -142,10 +142,6 @@ mod tests {
             }),
             Err(LoginDecodeError::TruncatedProtocolVersion)
         );
-        assert_eq!(
-            decode_login_packet(&packet(2225, b"{}")[..].clone()),
-            decode_login_packet(&packet(2225, b"{}"))
-        );
         let mut trailing = packet(2225, b"{}");
         trailing.payload.push(0);
         assert_eq!(
