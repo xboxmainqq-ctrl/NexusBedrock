@@ -120,7 +120,6 @@ mod tests {
     }
 }
 
-
 /// Bedrock modern actor storage prefixes used by Nukkit-MOT.
 pub const ACTOR_PREFIX: &[u8] = b"actorprefix";
 pub const DIGP_PREFIX: &[u8] = b"digp";
@@ -147,7 +146,7 @@ pub fn actor_digest_key(x: i32, z: i32, dimension: i32) -> Vec<u8> {
 
 /// Converts a Bedrock UniqueID to Nukkit-MOT's modern 8-byte actor storage key.
 pub fn actor_storage_key(unique_entity_id: i64) -> [u8; 8] {
-    let storage_key = 0x1_0000_0000u64
-        .wrapping_add((unique_entity_id as u64) ^ 0xffff_ffff_0000_0000);
+    let storage_key =
+        0x1_0000_0000u64.wrapping_add((unique_entity_id as u64) ^ 0xffff_ffff_0000_0000);
     storage_key.to_be_bytes()
 }
