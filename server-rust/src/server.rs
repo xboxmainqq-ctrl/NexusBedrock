@@ -10,7 +10,9 @@ pub const TARGET_PROTOCOL_VERSION: u32 = 2225;
 /// health checks while the real WebRTC transport is being implemented.
 pub fn run() -> io::Result<()> {
     println!("NexoraRust v0.1.0");
-    println!("Target: Minecraft Bedrock {TARGET_GAME_VERSION} (protocol {TARGET_PROTOCOL_VERSION})");
+    println!(
+        "Target: Minecraft Bedrock {TARGET_GAME_VERSION} (protocol {TARGET_PROTOCOL_VERSION})"
+    );
     println!("Transport: NetherNet/WebRTC is required for the 1.26.60 target.");
     println!("Status: diagnostic HTTP endpoint only; game connections are not implemented.");
 
