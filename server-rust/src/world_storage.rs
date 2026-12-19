@@ -47,7 +47,10 @@ impl std::fmt::Display for WorldStorageError {
                 write!(formatter, "invalid sub-chunk section range: {min}..={max}")
             }
             Self::SectionOutsideDimension(section_y) => {
-                write!(formatter, "sub-chunk section {section_y} is outside the dimension")
+                write!(
+                    formatter,
+                    "sub-chunk section {section_y} is outside the dimension"
+                )
             }
             Self::InvalidBiomeSectionCount { expected, actual } => {
                 write!(
