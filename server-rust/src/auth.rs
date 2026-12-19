@@ -248,7 +248,7 @@ mod tests {
         use p384::pkcs8::EncodePublicKey;
         use rand::rngs::OsRng;
         use rsa::pkcs1v15::SigningKey as RsaSigningKey;
-        use rsa::signature::Signer as RsaSigner;
+        use rsa::signature::SignatureEncoding;
         use rsa::traits::PublicKeyParts;
 
         let rsa_private = rsa::RsaPrivateKey::new(&mut OsRng, 2048).unwrap();
