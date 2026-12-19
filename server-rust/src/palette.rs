@@ -96,7 +96,6 @@ pub enum PaletteError {
     InvalidWordCount,
     InvalidHeader,
     InvalidPaletteIndex,
-    InvalidHeader,
     InvalidPaletteLength,
     Truncated,
     Nbt(crate::nbt::NbtError),
