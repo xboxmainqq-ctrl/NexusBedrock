@@ -12,7 +12,7 @@ use crate::leveldb::{
 use crate::nbt::NbtValue;
 use crate::palette::PalettedStorage;
 use crate::subchunk::{
-    decode_subchunk_v9, decode_subchunk_v9_header, encode_subchunk_v9, SubChunkError,
+    decode_subchunk_compatible, decode_subchunk_v9, decode_subchunk_v9_header, encode_subchunk_v9, SubChunkError,
 };
 use bedrock_leveldb::WriteBatch;
 use bytes::Bytes;
@@ -345,6 +345,35 @@ pub fn load_chunk_data3d(
         offset += consumed;
     }
     Ok(Some((height_map, sections)))
+}
+
+/// Loads and decodes a sub-chunk using the legacy format selected by its stored version byte.
+///
+/// The legacy block resolver converts old numeric block ID/data pairs; the state resolver
+/// converts persistent vanilla block-state NBT entries to this server's runtime IDs.
+pub fn load_subchunk_compatible<F, L>(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    section_y: i8,
+    mut runtime_for_state: F,
+    mut runtime_for_legacy: L,
+) -> Result<Option<(i8, Vec<PalettedStorage>)>, WorldStorageError>
+where
+    F: FnMut(usize, &NbtValue) -> Option<u32>,
+    L: FnMut(u16, u8) -> u32,
+{
+    let Some(bytes) = load_subchunk_raw(database, chunk_x, chunk_z, dimension_id, section_y)? else {
+        return Ok(None);
+    };
+    let decoded = decode_subchunk_compatible(
+        &bytes,
+        section_y,
+        |layer, state| runtime_for_state(layer, state),
+        |block_id, metadata| runtime_for_legacy(block_id, metadata),
+    )?;
+    Ok(Some(decoded))
 }
 
 /// Loads the concatenated little-endian NBT compounds stored under Nukkit's BLOCK_ENTITIES key.
