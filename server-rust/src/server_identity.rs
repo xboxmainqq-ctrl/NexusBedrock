@@ -80,15 +80,24 @@ pub struct ServerIdentity {
 impl ServerIdentity {
     /// Load a persistent P-384 private key from an unencrypted PKCS#8 DER file.
     /// The caller is responsible for restricting file permissions and backups.
-    pub fn load_pkcs8_der(path: impl AsRef<Path>, domain: impl Into<String>) -> Result<Self, ServerIdentityError> {
+    pub fn load_pkcs8_der(
+        path: impl AsRef<Path>,
+        domain: impl Into<String>,
+    ) -> Result<Self, ServerIdentityError> {
         let der = fs::read(path).map_err(ServerIdentityError::ReadKey)?;
         let signing_key =
             SigningKey::from_pkcs8_der(&der).map_err(|_| ServerIdentityError::InvalidPrivateKey)?;
         let domain = domain.into();
-        if domain.is_empty() || domain.len() > 255 || domain.bytes().any(|b| b.is_ascii_whitespace()) {
+        if domain.is_empty()
+            || domain.len() > 255
+            || domain.bytes().any(|b| b.is_ascii_whitespace())
+        {
             return Err(ServerIdentityError::Serialization);
         }
-        Ok(Self { signing_key, domain })
+        Ok(Self {
+            signing_key,
+            domain,
+        })
     }
 
     /// Build the complete base64 identity value for one negotiated SDP answer.
@@ -121,9 +130,8 @@ impl ServerIdentity {
             exp: now_unix.saturating_add(IDENTITY_TOKEN_LIFETIME_SECS),
             cpk: public_jwk,
         };
-        let claims = URL_SAFE_NO_PAD.encode(
-            serde_json::to_vec(&claims).map_err(|_| ServerIdentityError::Serialization)?,
-        );
+        let claims = URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&claims).map_err(|_| ServerIdentityError::Serialization)?);
         let signing_input = format!("{header}.{claims}");
         let jwt_signature: Signature = self.signing_key.sign(signing_input.as_bytes());
         let token = format!(
@@ -134,8 +142,7 @@ impl ServerIdentity {
         let fingerprint_header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES384"}"#);
         let fingerprint_payload = URL_SAFE_NO_PAD.encode(payload.as_bytes());
         let fingerprint_input = format!("{fingerprint_header}.{fingerprint_payload}");
-        let fingerprint_signature: Signature =
-            self.signing_key.sign(fingerprint_input.as_bytes());
+        let fingerprint_signature: Signature = self.signing_key.sign(fingerprint_input.as_bytes());
         let detached = format!(
             "{fingerprint_header}..{}",
             URL_SAFE_NO_PAD.encode(fingerprint_signature.to_bytes())
@@ -153,7 +160,8 @@ impl ServerIdentity {
             },
             assertion,
         };
-        let envelope = serde_json::to_vec(&envelope).map_err(|_| ServerIdentityError::Serialization)?;
+        let envelope =
+            serde_json::to_vec(&envelope).map_err(|_| ServerIdentityError::Serialization)?;
         Ok(base64::engine::general_purpose::STANDARD.encode(envelope))
     }
 }
@@ -190,7 +198,9 @@ mod tests {
             digest: "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F".into(),
         }];
 
-        let encoded = identity.identity_value(&fingerprints, 1_800_000_000).unwrap();
+        let encoded = identity
+            .identity_value(&fingerprints, 1_800_000_000)
+            .unwrap();
         let envelope: TestEnvelope =
             serde_json::from_slice(&STANDARD.decode(encoded).unwrap()).unwrap();
         let assertion: TestAssertion = serde_json::from_str(&envelope.assertion).unwrap();
@@ -210,10 +220,21 @@ mod tests {
         let public_key = VerifyingKey::from(identity.signing_key.verifying_key());
         let signature = Signature::from_slice(&signature).unwrap();
         public_key
-            .verify(format!("{header}.{claims}", claims = jwt_parts_placeholder(&assertion.token)).as_bytes(), &signature)
+            .verify(
+                format!(
+                    "{header}.{claims}",
+                    claims = jwt_parts_placeholder(&assertion.token)
+                )
+                .as_bytes(),
+                &signature,
+            )
             .unwrap();
 
-        let public_der = identity.signing_key.verifying_key().to_public_key_der().unwrap();
+        let public_der = identity
+            .signing_key
+            .verifying_key()
+            .to_public_key_der()
+            .unwrap();
         sdp::verify_detached_fingerprints_jws(
             &assertion.fingerprints,
             &fingerprints,
