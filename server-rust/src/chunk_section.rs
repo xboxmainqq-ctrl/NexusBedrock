@@ -2,7 +2,7 @@
 //!
 //! Cell ordering follows StateBlockStorage.elementIndex: (x << 8) | (z << 4) | y.
 
-use crate::palette::{PalettedStorage, PaletteError, SECTION_BLOCK_COUNT};
+use crate::palette::{PaletteError, PalettedStorage, SECTION_BLOCK_COUNT};
 
 pub const SECTION_EDGE: u8 = 16;
 pub const SECTION_LAYER_COUNT: usize = 2;
@@ -16,7 +16,9 @@ pub enum ChunkSectionError {
 impl std::fmt::Display for ChunkSectionError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidPosition => formatter.write_str("chunk section position or layer is invalid"),
+            Self::InvalidPosition => {
+                formatter.write_str("chunk section position or layer is invalid")
+            }
             Self::Palette(error) => write!(formatter, "chunk section palette error: {error:?}"),
         }
     }
@@ -53,13 +55,7 @@ impl ChunkSection {
         &self.layers
     }
 
-    pub fn get_block(
-        &self,
-        x: u8,
-        y: u8,
-        z: u8,
-        layer: u8,
-    ) -> Result<u32, ChunkSectionError> {
+    pub fn get_block(&self, x: u8, y: u8, z: u8, layer: u8) -> Result<u32, ChunkSectionError> {
         let index = Self::element_index(x, y, z, layer)?;
         Ok(self.layers[layer as usize].get(index)?)
     }
@@ -97,13 +93,10 @@ impl ChunkSection {
     }
 
     /// Nukkit-MOT StateBlockStorage index layout: x, then z, then y.
-    pub fn element_index(
-        x: u8,
-        y: u8,
-        z: u8,
-        layer: u8,
-    ) -> Result<usize, ChunkSectionError> {
-        if x >= SECTION_EDGE || y >= SECTION_EDGE || z >= SECTION_EDGE
+    pub fn element_index(x: u8, y: u8, z: u8, layer: u8) -> Result<usize, ChunkSectionError> {
+        if x >= SECTION_EDGE
+            || y >= SECTION_EDGE
+            || z >= SECTION_EDGE
             || usize::from(layer) >= SECTION_LAYER_COUNT
         {
             return Err(ChunkSectionError::InvalidPosition);
