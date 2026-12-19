@@ -357,9 +357,7 @@ mod tests {
             legacy_entities: Vec::new(),
         };
 
-        world
-            .restore_chunk_column_blocks(-1, 3, &snapshot)
-            .unwrap();
+        world.restore_chunk_column_blocks(-1, 3, &snapshot).unwrap();
         assert_eq!(
             world.get_block(-14, -57, 51, 0).unwrap(),
             BlockState {
