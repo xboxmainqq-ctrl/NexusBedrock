@@ -2,6 +2,8 @@
 
 use crate::chunk::{BlockState, Chunk, LocalBlockPos, CHUNK_WIDTH};
 use crate::world_storage::ChunkColumnSnapshot;
+use crate::palette::PalettedStorage;
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -193,6 +195,43 @@ impl World {
         Ok(())
     }
 
+    /// Builds the persistent two-layer sub-chunk palettes for a loaded chunk.
+    ///
+    /// The palette index follows Nukkit-MOT's block storage order (x, z, y).
+    /// Every section in the requested dimension range is emitted, including empty ones.
+    pub fn snapshot_chunk_subchunks(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        min_section_y: i8,
+        max_section_y: i8,
+    ) -> Result<BTreeMap<i8, Vec<PalettedStorage>>, WorldError> {
+        if min_section_y > max_section_y
+            || i32::from(min_section_y) * 16 < self.config.min_y
+            || (i32::from(max_section_y) + 1) * 16 > self.config.max_y
+        {
+            return Err(WorldError::InvalidStoredChunk);
+        }
+
+        let mut sections = BTreeMap::new();
+        let Some(chunk) = self.get_chunk(chunk_x, chunk_z)? else {
+            return Ok(sections);
+        };
+        let chunk = chunk.read().map_err(|_| WorldError::PoisonedLock)?;
+        for section_y in min_section_y..=max_section_y {
+            sections.insert(section_y, vec![PalettedStorage::new(0), PalettedStorage::new(0)]);
+        }
+        for (pos, state) in chunk.iter_blocks() {
+            let section_y = pos.y.div_euclid(16) as i8;
+            let local_y = pos.y.rem_euclid(16) as usize;
+            let index = (usize::from(pos.x) << 8) | (usize::from(pos.z) << 4) | local_y;
+            let layers = sections.get_mut(&section_y).ok_or(WorldError::InvalidStoredChunk)?;
+            layers[pos.layer as usize]
+                .set(index, state.runtime_id)
+                .map_err(|error| WorldError::Palette(format!("{error:?}")))?;
+        }
+        Ok(sections)
+    }
     pub fn get_block(&self, x: i32, y: i32, z: i32, layer: u8) -> Result<BlockState, WorldError> {
         if !(self.config.min_y..self.config.max_y).contains(&y) || layer > 1 {
             return Ok(BlockState::default());
@@ -413,6 +452,23 @@ mod tests {
         assert_eq!(world.get_block(0, 64, 0, 0).unwrap(), existing);
     }
 
+    #[test]
+    fn snapshots_loaded_chunk_blocks_into_nukkit_subchunk_palettes() {
+        let world = World::new(WorldConfig::new("world", 9)).unwrap();
+        world.set_block(2, -57, 3, 0, BlockState { runtime_id: 7, data: 0 }).unwrap();
+        world.set_block(4, -56, 5, 1, BlockState { runtime_id: 9, data: 0 }).unwrap();
+        let sections = world.snapshot_chunk_subchunks(0, 0, -4, -3).unwrap();
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[&-4][0].get((2 << 8) | (3 << 4) | 7).unwrap(), 7);
+        assert_eq!(sections[&-4][1].get((4 << 8) | (5 << 4) | 8).unwrap(), 9);
+        assert_eq!(sections[&-3][0].get(0).unwrap(), 0);
+    }
+
+    #[test]
+    fn snapshot_rejects_sections_outside_world_height() {
+        let world = World::new(WorldConfig::new("world", 9)).unwrap();
+        assert_eq!(world.snapshot_chunk_subchunks(0, 0, -5, -4), Err(WorldError::InvalidStoredChunk));
+    }
     #[test]
     fn invalid_height_range_is_rejected_without_overflow() {
         let mut config = WorldConfig::new("world", 0);
