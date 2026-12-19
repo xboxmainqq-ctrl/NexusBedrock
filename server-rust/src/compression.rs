@@ -43,7 +43,9 @@ impl std::fmt::Display for CompressionError {
         match self {
             Self::EmptyInput => write!(f, "compressed Bedrock batch is missing its algorithm byte"),
             Self::PayloadTooLarge => write!(f, "Bedrock batch exceeds the 8 MiB limit"),
-            Self::UnsupportedAlgorithm(id) => write!(f, "unsupported Bedrock compression algorithm {id}"),
+            Self::UnsupportedAlgorithm(id) => {
+                write!(f, "unsupported Bedrock compression algorithm {id}")
+            },
             Self::InvalidCompressedData => write!(f, "invalid compressed Bedrock batch"),
         }
     }
@@ -52,8 +54,15 @@ impl std::fmt::Display for CompressionError {
 impl std::error::Error for CompressionError {}
 
 /// Encode a batch using zlib when it meets a non-zero compression threshold.
-pub fn encode_batch(payload: &[u8], compression_threshold: u16) -> Result<Vec<u8>, CompressionError> {
-    encode_batch_with_algorithm(payload, compression_threshold, BatchCompressionAlgorithm::Zlib)
+pub fn encode_batch(
+    payload: &[u8],
+    compression_threshold: u16,
+) -> Result<Vec<u8>, CompressionError> {
+    encode_batch_with_algorithm(
+        payload,
+        compression_threshold,
+        BatchCompressionAlgorithm::Zlib,
+    )
 }
 
 /// Encode a batch with the selected algorithm. A zero threshold disables compression.
@@ -79,8 +88,12 @@ pub fn encode_batch_with_algorithm(
     let compressed = match algorithm {
         BatchCompressionAlgorithm::Zlib => {
             let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-            encoder.write_all(payload).map_err(|_| CompressionError::InvalidCompressedData)?;
-            encoder.finish().map_err(|_| CompressionError::InvalidCompressedData)?
+            encoder
+                .write_all(payload)
+                .map_err(|_| CompressionError::InvalidCompressedData)?;
+            encoder
+                .finish()
+                .map_err(|_| CompressionError::InvalidCompressedData)?
         }
         BatchCompressionAlgorithm::Snappy => snap::raw::Encoder::new()
             .compress_vec(payload)
@@ -109,7 +122,9 @@ pub fn decode_batch(input: &[u8]) -> Result<Vec<u8>, CompressionError> {
             let decoder = ZlibDecoder::new(payload);
             let mut limited = decoder.take((MAX_BATCH_SIZE + 1) as u64);
             let mut output = Vec::new();
-            limited.read_to_end(&mut output).map_err(|_| CompressionError::InvalidCompressedData)?;
+            limited
+                .read_to_end(&mut output)
+                .map_err(|_| CompressionError::InvalidCompressedData)?;
             if output.len() > MAX_BATCH_SIZE {
                 return Err(CompressionError::PayloadTooLarge);
             }
@@ -159,7 +174,8 @@ mod tests {
     #[test]
     fn snappy_batch_round_trips() {
         let payload = vec![7; 4096];
-        let encoded = encode_batch_with_algorithm(&payload, 1, BatchCompressionAlgorithm::Snappy).unwrap();
+        let encoded =
+            encode_batch_with_algorithm(&payload, 1, BatchCompressionAlgorithm::Snappy).unwrap();
         assert_eq!(encoded[0], ALGORITHM_SNAPPY);
         assert_eq!(decode_batch(&encoded).unwrap(), payload);
     }
@@ -172,19 +188,32 @@ mod tests {
 
     #[test]
     fn none_algorithm_never_compresses() {
-        let encoded = encode_batch_with_algorithm(b"payload", 1, BatchCompressionAlgorithm::None).unwrap();
-        assert_eq!(encoded, [ALGORITHM_NONE, b'p', b'a', b'y', b'l', b'o', b'a', b'd']);
+        let encoded =
+            encode_batch_with_algorithm(b"payload", 1, BatchCompressionAlgorithm::None).unwrap();
+        assert_eq!(
+            encoded,
+            [ALGORITHM_NONE, b'p', b'a', b'y', b'l', b'o', b'a', b'd']
+        );
     }
 
     #[test]
     fn decoder_rejects_empty_and_unknown_headers() {
         assert_eq!(decode_batch(&[]), Err(CompressionError::EmptyInput));
-        assert_eq!(decode_batch(&[77, 1, 2]), Err(CompressionError::UnsupportedAlgorithm(77)));
+        assert_eq!(
+            decode_batch(&[77, 1, 2]),
+            Err(CompressionError::UnsupportedAlgorithm(77))
+        );
     }
 
     #[test]
     fn decoder_rejects_invalid_compressed_streams() {
-        assert_eq!(decode_batch(&[ALGORITHM_ZLIB, 1, 2, 3]), Err(CompressionError::InvalidCompressedData));
-        assert_eq!(decode_batch(&[ALGORITHM_SNAPPY, 1, 2, 3]), Err(CompressionError::InvalidCompressedData));
+        assert_eq!(
+            decode_batch(&[ALGORITHM_ZLIB, 1, 2, 3]),
+            Err(CompressionError::InvalidCompressedData)
+        );
+        assert_eq!(
+            decode_batch(&[ALGORITHM_SNAPPY, 1, 2, 3]),
+            Err(CompressionError::InvalidCompressedData)
+        );
     }
 }
