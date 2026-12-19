@@ -6,7 +6,8 @@ use crate::chunk_state::{
     CURRENT_LEVEL_CHUNK_VERSION, CURRENT_LEVEL_LEGACY_CHUNK_VERSION,
 };
 use crate::leveldb::{
-    chunk_key, dimension_chunk_key, dimension_sub_chunk_key, sub_chunk_key, BedrockKeyType,
+    actor_digest_key, actor_record_key, actor_storage_key, chunk_key, dimension_chunk_key,
+    dimension_sub_chunk_key, sub_chunk_key, BedrockKeyType,
 };
 use crate::nbt::NbtValue;
 use crate::palette::PalettedStorage;
@@ -14,7 +15,8 @@ use crate::subchunk::{
     decode_subchunk_v9, decode_subchunk_v9_header, encode_subchunk_v9, SubChunkError,
 };
 use bedrock_leveldb::WriteBatch;
-use bytes::Bytes;\nuse std::collections::HashSet;
+use bytes::Bytes;
+use std::collections::HashSet;
 
 #[derive(Debug)]
 pub enum WorldStorageError {
@@ -465,14 +467,18 @@ pub fn load_actor_records(
     };
     if digest.len() % 8 != 0 {
         return Err(WorldStorageError::Nbt(format!(
-            "invalid actor digest length: {}", digest.len()
+            "invalid actor digest length: {}",
+            digest.len()
         )));
     }
     let mut records = Vec::with_capacity(digest.len() / 8);
     for bytes in digest.chunks_exact(8) {
         let storage_key: [u8; 8] = bytes.try_into().expect("eight-byte digest item");
         if let Some(raw_nbt) = database.get(&actor_record_key(&storage_key))? {
-            records.push(ActorRecord { storage_key, raw_nbt: raw_nbt.to_vec() });
+            records.push(ActorRecord {
+                storage_key,
+                raw_nbt: raw_nbt.to_vec(),
+            });
         }
     }
     Ok(Some(records))
@@ -514,7 +520,8 @@ pub fn save_actor_records(
     if let Some(old_digest) = old_digest {
         if old_digest.len() % 8 != 0 {
             return Err(WorldStorageError::Nbt(format!(
-                "invalid previous actor digest length: {}", old_digest.len()
+                "invalid previous actor digest length: {}",
+                old_digest.len()
             )));
         }
         for bytes in old_digest.chunks_exact(8) {
