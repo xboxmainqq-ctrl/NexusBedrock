@@ -61,12 +61,22 @@ fn handle_connection(mut stream: TcpStream) -> io::Result<()> {
     if request.len() >= MAX_HEADER_BYTES
         && !request.windows(4).any(|window| window == b"\r\n\r\n")
     {
-        return write_response(&mut stream, "431 Request Header Fields Too Large", "text/plain", "headers too large");
+        return write_response(
+            &mut stream,
+            "431 Request Header Fields Too Large",
+            "text/plain",
+            "headers too large",
+        );
     }
 
     let request_text = String::from_utf8_lossy(&request);
     let Some(request_line) = request_text.lines().next() else {
-        return write_response(&mut stream, "400 Bad Request", "text/plain", "missing request line");
+        return write_response(
+            &mut stream,
+            "400 Bad Request",
+            "text/plain",
+            "missing request line",
+        );
     };
 
     let mut parts = request_line.split_whitespace();
@@ -74,11 +84,18 @@ fn handle_connection(mut stream: TcpStream) -> io::Result<()> {
     let path = parts.next().unwrap_or_default();
 
     if method != "GET" {
-        return write_response(&mut stream, "405 Method Not Allowed", "text/plain", "only GET is supported");
+        return write_response(
+            &mut stream,
+            "405 Method Not Allowed",
+            "text/plain",
+            "only GET is supported",
+        );
     }
 
     match path {
-        "/health" => write_response(&mut stream, "200 OK", "application/json", r#"{"ok":true}"#),
+        "/health" => {
+            write_response(&mut stream, "200 OK", "application/json", r#"{"ok":true}"#)
+        }
         "/status" => {
             let body = format!(
                 concat!(
