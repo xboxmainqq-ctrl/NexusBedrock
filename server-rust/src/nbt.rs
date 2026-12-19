@@ -144,7 +144,9 @@ fn write_payload(out: &mut Vec<u8>, value: &NbtValue, depth: usize) -> Result<()
         }
         NbtValue::LongArray(values) => {
             write_len(out, values.len())?;
-            for value in values { out.extend_from_slice(&value.to_le_bytes()); }
+            for value in values {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
         }
     }
     if out.len() > MAX_NBT_BYTES {
