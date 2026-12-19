@@ -274,7 +274,6 @@ impl PalettedStorage {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteSerializationError {
     MissingRuntimeState(u32),
