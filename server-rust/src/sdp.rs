@@ -409,7 +409,7 @@ mod tests {
             verify_detached_fingerprints_jws(
                 &compact,
                 &changed,
-                public_key_der.as_bytes()
+                public_key_der.as_bytes(),
             ),
             Err(SdpError::InvalidSignature)
         );
