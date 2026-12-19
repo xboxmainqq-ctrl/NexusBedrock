@@ -26,6 +26,8 @@ const UNRELIABLE_CHANNEL: &str = "UnreliableDataChannel";
 #[derive(Clone)]
 struct NexoraPeerEvents {
     gathering_complete: Arc<Notify>,
+    network_id: String,
+    cleanup: mpsc::UnboundedSender<String>,
 }
 
 #[async_trait::async_trait]
@@ -33,6 +35,12 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
     async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
         if state == RTCIceGatheringState::Complete {
             self.gathering_complete.notify_one();
+        }
+    }
+
+    async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        if matches!(state, RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed) {
+            let _ = self.cleanup.send(self.network_id.clone());
         }
     }
 
@@ -134,6 +142,8 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
 /// validated by label and their NetherNet framing is decoded. This function
 /// does not accept an SDP offer or authenticate a Minecraft client.
 pub async fn build_peer_connection(
+    network_id: String,
+    cleanup: mpsc::UnboundedSender<String>,
 ) -> Result<(Arc<dyn PeerConnection>, Arc<Notify>), Box<dyn std::error::Error + Send + Sync>> {
     let configuration = RTCConfigurationBuilder::default()
         .with_bundle_policy(RTCBundlePolicy::MaxBundle)
@@ -144,6 +154,8 @@ pub async fn build_peer_connection(
         .with_configuration(configuration)
         .with_handler(Arc::new(NexoraPeerEvents {
             gathering_complete: gathering_complete.clone(),
+            network_id,
+            cleanup,
         }))
         .with_udp_addrs(vec!["0.0.0.0:0"])
         .build()
