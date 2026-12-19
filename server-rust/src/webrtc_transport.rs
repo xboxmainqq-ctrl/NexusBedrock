@@ -17,9 +17,9 @@ use webrtc::peer_connection::{
 use crate::auth::verify_client_identity;
 use crate::codec::{decode_packet_batch, encode_packet_batch};
 use crate::compression::{decode_batch, encode_batch_with_algorithm, BatchCompressionAlgorithm};
+use crate::login::decode_login_packet;
 use crate::nethernet::{decode_unreliable, ReliableReassembler};
 use crate::network_settings::{NetworkSettings, NetworkSettingsRequest};
-use crate::login::decode_login_packet;
 use crate::sdp::{inspect_sdp, parse_client_identity};
 use crate::server_identity::ServerIdentity;
 
