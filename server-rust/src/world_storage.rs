@@ -1612,31 +1612,12 @@ mod tests {
             legacy_entities: Vec::new(),
         };
 
-        save_chunk_column_snapshot(
-            &database,
-            3,
-            7,
-            0,
-            -4,
-            19,
-            &snapshot,
-            |_, _| None,
-            true,
-        )
-        .unwrap();
+        save_chunk_column_snapshot(&database, 3, 7, 0, -4, 19, &snapshot, |_, _| None, true)
+            .unwrap();
 
-        let loaded = load_chunk_column_snapshot(
-            &database,
-            3,
-            7,
-            0,
-            -4,
-            19,
-            |_, _| None,
-            |_, _| 0,
-        )
-        .unwrap()
-        .unwrap();
+        let loaded = load_chunk_column_snapshot(&database, 3, 7, 0, -4, 19, |_, _| None, |_, _| 0)
+            .unwrap()
+            .unwrap();
         assert_eq!(loaded.height_map, height_map);
         assert_eq!(loaded.biomes_2d, Some([5; 256]));
         assert!(loaded.biomes_3d.is_none());
