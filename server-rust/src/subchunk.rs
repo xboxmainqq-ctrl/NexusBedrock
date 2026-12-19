@@ -5,7 +5,7 @@
 //! by the caller; runtime IDs are never written to disk.
 
 use crate::nbt::NbtValue;
-use crate::palette::{encode_disk_storage, PalettedStorage, PaletteSerializationError};
+use crate::palette::{encode_disk_storage, PaletteSerializationError, PalettedStorage};
 
 pub const CURRENT_SUBCHUNK_VERSION: u8 = 9;
 pub const MAX_SUBCHUNK_LAYERS: usize = 2;
