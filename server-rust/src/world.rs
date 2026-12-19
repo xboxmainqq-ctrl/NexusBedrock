@@ -1,8 +1,8 @@
 //! World and chunk manager modeled after Nukkit-MOT Level/ChunkManager.
 
 use crate::chunk::{BlockState, Chunk, LocalBlockPos, CHUNK_WIDTH};
-use crate::world_storage::ChunkColumnSnapshot;
 use crate::palette::PalettedStorage;
+use crate::world_storage::ChunkColumnSnapshot;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -214,19 +214,28 @@ impl World {
         }
 
         let mut sections = BTreeMap::new();
+        for section_y in min_section_y..=max_section_y {
+            sections.insert(
+                section_y,
+                vec![PalettedStorage::new(0), PalettedStorage::new(0)],
+            );
+        }
+
         let Some(chunk) = self.get_chunk(chunk_x, chunk_z)? else {
             return Ok(sections);
         };
         let chunk = chunk.read().map_err(|_| WorldError::PoisonedLock)?;
-        for section_y in min_section_y..=max_section_y {
-            sections.insert(section_y, vec![PalettedStorage::new(0), PalettedStorage::new(0)]);
-        }
         for (pos, state) in chunk.iter_blocks() {
             let section_y = pos.y.div_euclid(16) as i8;
             let local_y = pos.y.rem_euclid(16) as usize;
             let index = (usize::from(pos.x) << 8) | (usize::from(pos.z) << 4) | local_y;
-            let layers = sections.get_mut(&section_y).ok_or(WorldError::InvalidStoredChunk)?;
-            layers[pos.layer as usize]
+            let layers = sections
+                .get_mut(&section_y)
+                .ok_or(WorldError::InvalidStoredChunk)?;
+            let layer = layers
+                .get_mut(usize::from(pos.layer))
+                .ok_or(WorldError::InvalidStoredChunk)?;
+            layer
                 .set(index, state.runtime_id)
                 .map_err(|error| WorldError::Palette(format!("{error:?}")))?;
         }
@@ -455,8 +464,30 @@ mod tests {
     #[test]
     fn snapshots_loaded_chunk_blocks_into_nukkit_subchunk_palettes() {
         let world = World::new(WorldConfig::new("world", 9)).unwrap();
-        world.set_block(2, -57, 3, 0, BlockState { runtime_id: 7, data: 0 }).unwrap();
-        world.set_block(4, -56, 5, 1, BlockState { runtime_id: 9, data: 0 }).unwrap();
+        world
+            .set_block(
+                2,
+                -57,
+                3,
+                0,
+                BlockState {
+                    runtime_id: 7,
+                    data: 0,
+                },
+            )
+            .unwrap();
+        world
+            .set_block(
+                4,
+                -56,
+                5,
+                1,
+                BlockState {
+                    runtime_id: 9,
+                    data: 0,
+                },
+            )
+            .unwrap();
         let sections = world.snapshot_chunk_subchunks(0, 0, -4, -3).unwrap();
         assert_eq!(sections.len(), 2);
         assert_eq!(sections[&-4][0].get((2 << 8) | (3 << 4) | 7).unwrap(), 7);
@@ -467,8 +498,28 @@ mod tests {
     #[test]
     fn snapshot_rejects_sections_outside_world_height() {
         let world = World::new(WorldConfig::new("world", 9)).unwrap();
-        assert_eq!(world.snapshot_chunk_subchunks(0, 0, -5, -4), Err(WorldError::InvalidStoredChunk));
+        assert_eq!(
+            world.snapshot_chunk_subchunks(0, 0, -5, -4),
+            Err(WorldError::InvalidStoredChunk)
+        );
     }
+
+    #[test]
+    fn snapshot_of_unloaded_chunk_contains_requested_empty_sections() {
+        let world = World::new(WorldConfig::new("world", 9)).unwrap();
+        let sections = world.snapshot_chunk_subchunks(-3, 7, -4, -2).unwrap();
+
+        assert_eq!(sections.len(), 3);
+        assert!(sections.contains_key(&-4));
+        assert!(sections.contains_key(&-3));
+        assert!(sections.contains_key(&-2));
+        for layers in sections.values() {
+            assert_eq!(layers.len(), 2);
+            assert_eq!(layers[0].get(0).unwrap(), 0);
+            assert_eq!(layers[1].get(4095).unwrap(), 0);
+        }
+    }
+
     #[test]
     fn invalid_height_range_is_rejected_without_overflow() {
         let mut config = WorldConfig::new("world", 0);
