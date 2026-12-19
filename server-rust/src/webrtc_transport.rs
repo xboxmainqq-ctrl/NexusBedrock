@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::peer_connection::{
-    sdp::RTCSessionDescription, PeerConnection, PeerConnectionBuilder,
-    PeerConnectionEventHandler, RTCConfigurationBuilder,
+    sdp::RTCSessionDescription, PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler,
+    RTCConfigurationBuilder,
 };
 
 use crate::auth::verify_client_identity;
@@ -138,7 +138,6 @@ pub async fn build_peer_connection(
     Ok(peer)
 }
 
-
 /// Authenticate a NetherNet offer, negotiate a WebRTC answer, wait for complete
 /// non-trickle ICE gathering, and attach the server's signed identity.
 ///
@@ -189,7 +188,8 @@ pub async fn create_authenticated_answer(
     if inspected_answer.identity.is_some() {
         return Err("WebRTC answer unexpectedly already contains an identity".into());
     }
-    let identity_value = server_identity.identity_value(&inspected_answer.fingerprints, now_unix)?;
+    let identity_value =
+        server_identity.identity_value(&inspected_answer.fingerprints, now_unix)?;
     insert_identity_attribute(&local_answer.sdp, &identity_value)
         .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { error.into() })
 }
