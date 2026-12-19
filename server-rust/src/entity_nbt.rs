@@ -645,10 +645,7 @@ mod tests {
             Some(77)
         );
         let mut one = NbtValue::Compound(Vec::new());
-        assert_eq!(
-            prepare_entity_for_save(&mut one, None, 0, None),
-            Some(1)
-        );
+        assert_eq!(prepare_entity_for_save(&mut one, None, 0, None), Some(1));
     }
 
     #[test]
