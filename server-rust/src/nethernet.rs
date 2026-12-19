@@ -27,10 +27,7 @@ impl std::fmt::Display for FrameError {
                 write!(f, "unreliable data channel cannot carry fragments")
             }
             Self::MessageTooLarge => write!(f, "reassembled NetherNet message is too large"),
-            Self::InvalidFrameLimit => write!(
-                f,
-                "maximum data-channel frame size is too small"
-            ),
+            Self::InvalidFrameLimit => write!(f, "maximum data-channel frame size is too small"),
             Self::TooManyFragments => write!(f, "reliable message needs more than 256 fragments"),
         }
     }
@@ -112,10 +109,7 @@ impl ReliableReassembler {
 ///
 /// max_frame_size includes the one-byte NetherNet header. The countdown
 /// header is emitted in descending order, ending with zero.
-pub fn encode_reliable(
-    payload: &[u8],
-    max_frame_size: usize,
-) -> Result<Vec<Vec<u8>>, FrameError> {
+pub fn encode_reliable(payload: &[u8], max_frame_size: usize) -> Result<Vec<Vec<u8>>, FrameError> {
     if max_frame_size == 0 {
         return Err(FrameError::InvalidFrameLimit);
     }
@@ -148,10 +142,7 @@ pub fn encode_reliable(
 }
 
 /// Encode an unfragmented UnreliableDataChannel message.
-pub fn encode_unreliable(
-    payload: &[u8],
-    max_frame_size: usize,
-) -> Result<Vec<u8>, FrameError> {
+pub fn encode_unreliable(payload: &[u8], max_frame_size: usize) -> Result<Vec<u8>, FrameError> {
     if max_frame_size == 0 {
         return Err(FrameError::InvalidFrameLimit);
     }
