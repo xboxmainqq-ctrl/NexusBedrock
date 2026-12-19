@@ -45,7 +45,9 @@ impl From<nbt::NbtError> for BlockTickError {
 }
 
 fn field<'a>(entries: &'a [(String, NbtValue)], name: &str) -> Option<&'a NbtValue> {
-    entries.iter().find_map(|(key, value)| (key == name).then_some(value))
+    entries
+        .iter()
+        .find_map(|(key, value)| (key == name).then_some(value))
 }
 
 fn int_field(entries: &[(String, NbtValue)], name: &'static str) -> Result<i32, BlockTickError> {
@@ -121,7 +123,9 @@ pub fn decode_block_tick_queue(bytes: &[u8]) -> Result<Vec<PendingBlockTick>, Bl
 }
 
 /// Encodes pending ticks using Nukkit-MOT's currentTick=0 snapshot convention.
-pub fn encode_block_tick_queue(ticks: &[PendingBlockTick]) -> Result<Option<Vec<u8>>, BlockTickError> {
+pub fn encode_block_tick_queue(
+    ticks: &[PendingBlockTick],
+) -> Result<Option<Vec<u8>>, BlockTickError> {
     if ticks.is_empty() {
         return Ok(None);
     }
@@ -230,7 +234,10 @@ mod tests {
     fn rejects_malformed_tick_queue_fields() {
         let root = NbtValue::Compound(vec![
             ("currentTick".into(), NbtValue::Int(0)),
-            ("tickList".into(), NbtValue::List(vec![NbtValue::Compound(Vec::new())])),
+            (
+                "tickList".into(),
+                NbtValue::List(vec![NbtValue::Compound(Vec::new())]),
+            ),
         ]);
         let encoded = nbt::encode_root("", &root).unwrap();
         assert_eq!(
