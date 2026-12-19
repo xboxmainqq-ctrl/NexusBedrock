@@ -83,7 +83,8 @@ mod tests {
             client_throttle_enabled: true,
             client_throttle_threshold: 9,
             client_throttle_scalar: 0.5,
-        }.to_packet();
+        }
+        .to_packet();
 
         assert_eq!(&packet.payload[..4], &[0, 2, 1, 0]);
         assert_eq!(&packet.payload[4..6], &[1, 9]);
