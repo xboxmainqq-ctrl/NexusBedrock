@@ -111,7 +111,9 @@ impl LevelDat {
 
     /// Loads world metadata using Nukkit-MOT's primary-file/backup recovery order.
     /// A valid primary file refreshes level.dat.bak; a broken primary falls back to the backup.
-    pub fn load_from_world_dir(directory: impl AsRef<std::path::Path>) -> Result<Self, LevelDatError> {
+    pub fn load_from_world_dir(
+        directory: impl AsRef<std::path::Path>,
+    ) -> Result<Self, LevelDatError> {
         use std::fs;
         let directory = directory.as_ref();
         fs::create_dir_all(directory).map_err(|error| LevelDatError::Io(error.to_string()))?;
@@ -144,7 +146,10 @@ impl LevelDat {
     }
 
     /// Writes level.dat via a sibling temporary file and atomic rename, matching Nukkit-MOT.
-    pub fn save_to_world_dir(&self, directory: impl AsRef<std::path::Path>) -> Result<(), LevelDatError> {
+    pub fn save_to_world_dir(
+        &self,
+        directory: impl AsRef<std::path::Path>,
+    ) -> Result<(), LevelDatError> {
         use std::fs;
         let directory = directory.as_ref();
         fs::create_dir_all(directory).map_err(|error| LevelDatError::Io(error.to_string()))?;
@@ -268,7 +273,10 @@ mod tests {
         std::fs::write(directory.path().join("level.dat"), &original).unwrap();
         let loaded = LevelDat::load_from_world_dir(directory.path()).unwrap();
         assert_eq!(loaded.get_string("LevelName"), Some("Nexora"));
-        assert_eq!(std::fs::read(directory.path().join("level.dat.bak")).unwrap(), original);
+        assert_eq!(
+            std::fs::read(directory.path().join("level.dat.bak")).unwrap(),
+            original
+        );
     }
 
     #[test]
