@@ -29,7 +29,9 @@ impl std::fmt::Display for LevelDatError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Truncated => formatter.write_str("level.dat header or payload is truncated"),
-            Self::InvalidLength => formatter.write_str("level.dat payload length does not match file size"),
+            Self::InvalidLength => {
+                formatter.write_str("level.dat payload length does not match file size")
+            }
             Self::TooLarge => formatter.write_str("level.dat exceeds the supported size limit"),
             Self::InvalidRootName => formatter.write_str("level.dat NBT root name must be empty"),
             Self::InvalidRootType => formatter.write_str("level.dat root must be a compound"),
