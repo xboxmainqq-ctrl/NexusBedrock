@@ -207,14 +207,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_trailing_subchunk_bytes() {
+    fn accepts_trailing_subchunk_bytes_like_nukkit() {
         let encoded = encode_subchunk_v9(0, &[PalettedStorage::new(0)], |_, id| state(id)).unwrap();
-        let mut corrupted = encoded;
-        corrupted.push(0);
-        assert_eq!(
-            decode_subchunk_v9(&corrupted, |_, _| Some(0)).unwrap_err(),
-            SubChunkError::TrailingBytes
-        );
+        let mut extended = encoded;
+        extended.push(0);
+        assert!(decode_subchunk_v9(&extended, |_, _| Some(0)).is_ok());
     }
 
     #[test]
