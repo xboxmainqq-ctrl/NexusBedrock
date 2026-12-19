@@ -1173,6 +1173,20 @@ mod tests {
         ]))
     }
 
+    fn runtime_id_for_state(state: &NbtValue) -> Option<u32> {
+        match state {
+            NbtValue::Compound(entries)
+                if entries.iter().any(|(name, value)| {
+                    name == "name" && *value == NbtValue::String("minecraft:stone".into())
+                }) =>
+            {
+                Some(83)
+            }
+            NbtValue::Compound(_) => Some(0),
+            _ => None,
+        }
+    }
+
     #[test]
     fn chunk_column_loader_applies_legacy_block_extra_data_to_second_layer() {
         let directory = tempfile::tempdir().expect("temporary world");
@@ -1672,7 +1686,7 @@ mod tests {
             0,
             0,
             0,
-            |_, _| Some(0),
+            |_, state| runtime_id_for_state(state),
             |id, data| u32::from(id) * 16 + u32::from(data),
         )
         .unwrap()
