@@ -335,7 +335,7 @@ pub fn load_chunk_data2d(
     let Some(value) = database.get(&key)? else {
         return Ok(None);
     };
-    if value.len() != 768 {
+    if value.len() < 768 {
         return Err(WorldStorageError::InvalidData2dLength(value.len()));
     }
     let mut height_map = [0u16; 256];
@@ -423,7 +423,7 @@ pub fn load_chunk_data3d(
             );
             continue;
         }
-        if value[offset] == DATA_3D_COPY_LAST_MARKER {
+        if (value[offset] >> 1) == 0x7f {
             if index == 0 {
                 return Err(WorldStorageError::Palette(
                     "first DATA_3D biome section cannot copy a previous section".into(),
@@ -805,91 +805,6 @@ pub fn delete_subchunk(
     Ok(())
 }
 
-
-/// A decoded sub-chunk together with the Y coordinate taken from its LevelDB key.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredChunkSection {
-    pub section_y: i8,
-    pub layers: Vec<PalettedStorage>,
-}
-
-/// Decoded LevelDB column data. Biomes are either 3D palettes or legacy 2D IDs,
-/// matching Nukkit-MOT's preference for DATA_3D when it is present.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredChunkColumn {
-    pub header: ChunkColumnHeader,
-    pub sections: Vec<StoredChunkSection>,
-    pub height_map: [u16; 256],
-    pub biome_2d: Option<[u8; 256]>,
-    pub biome_3d: Option<Vec<PalettedStorage>>,
-    pub block_entities: Vec<NbtValue>,
-    /// Modern actor records are kept opaque so unknown entity NBT survives round-trips.
-    pub actor_records: Option<Vec<ActorRecord>>,
-    /// Legacy entity records are retained separately; the entity adapter decides which load.
-    pub legacy_entity_records: Vec<NbtValue>,
-}
-
-/// Loads the persisted parts of a complete Nukkit-MOT chunk column.
-///
-/// The section Y range comes from the dimension definition, not a hard-coded Overworld range.
-/// DATA_3D is preferred; DATA_2D is used only when no 3D biome record is available.
-pub fn load_chunk_column<F, L>(
-    database: &BedrockDatabase,
-    chunk_x: i32,
-    chunk_z: i32,
-    dimension_id: i32,
-    section_y_range: RangeInclusive<i8>,
-    mut runtime_for_state: F,
-    mut runtime_for_legacy: L,
-) -> Result<Option<StoredChunkColumn>, WorldStorageError>
-where
-    F: FnMut(usize, &NbtValue) -> Option<u32>,
-    L: FnMut(u16, u8) -> u32,
-{
-    let Some(header) = load_chunk_column_header(database, chunk_x, chunk_z, dimension_id)? else {
-        return Ok(None);
-    };
-
-    let mut sections = Vec::new();
-    for section_y in section_y_range.clone() {
-        if let Some((_, layers)) = load_subchunk_compatible(
-            database,
-            chunk_x,
-            chunk_z,
-            dimension_id,
-            section_y,
-            &mut runtime_for_state,
-            &mut runtime_for_legacy,
-        )? {
-            sections.push(StoredChunkSection { section_y, layers });
-        }
-    }
-
-    let section_count = section_y_range.count();
-    let (height_map, biome_2d, biome_3d) =
-        match load_chunk_data3d(database, chunk_x, chunk_z, dimension_id, section_count)? {
-            Some((height_map, biome_sections)) => (height_map, None, Some(biome_sections)),
-            None => match load_chunk_data2d(database, chunk_x, chunk_z, dimension_id)? {
-                Some((height_map, biome_ids)) => (height_map, Some(biome_ids), None),
-                None => ( [0; 256], Some([0; 256]), None ),
-            },
-        };
-
-    let block_entities = load_block_entities(database, chunk_x, chunk_z, dimension_id)?;
-    let actor_records = load_actor_records(database, chunk_x, chunk_z, dimension_id)?;
-    let legacy_entity_records = load_legacy_entities(database, chunk_x, chunk_z, dimension_id)?;
-
-    Ok(Some(StoredChunkColumn {
-        header,
-        sections,
-        height_map,
-        biome_2d,
-        biome_3d,
-        block_entities,
-        actor_records,
-        legacy_entity_records,
-    }))
-}
 
 #[cfg(test)]
 mod tests {
@@ -1293,130 +1208,41 @@ mod tests {
             Some(raw)
         );
     }
-    #[test]
-    fn loads_complete_chunk_column_and_prefers_3d_biomes() {
-        let directory = tempfile::tempdir().expect("temporary world");
-        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
-        save_chunk_metadata(&database, -2, 5, 0, ChunkState::Finished, true)
-            .expect("save metadata");
-
-        let mut block_layer = PalettedStorage::new(0);
-        block_layer.set(17, 1).unwrap();
-        save_subchunk(
-            &database,
-            -2,
-            5,
-            0,
-            -1,
-            &[block_layer],
-            |_, id| state(id),
-            true,
-        )
-        .expect("save subchunk");
-
-        let mut height_map_3d = [0u16; 256];
-        height_map_3d[3] = 77;
-        let biome_section_a = PalettedStorage::new(4);
-        let mut biome_section_b = PalettedStorage::new(7);
-        biome_section_b.set(12, 8).unwrap();
-        save_chunk_data3d(
-            &database,
-            -2,
-            5,
-            0,
-            &height_map_3d,
-            &[biome_section_a.clone(), biome_section_b.clone()],
-            true,
-        )
-        .expect("save DATA_3D");
-
-        let mut height_map_2d = [0u16; 256];
-        height_map_2d[3] = 11;
-        save_chunk_data2d(
-            &database,
-            -2,
-            5,
-            0,
-            &height_map_2d,
-            &[2; 256],
-            true,
-        )
-        .expect("save fallback DATA_2D");
-
-        let block_entities = vec![NbtValue::Compound(vec![(
-            "id".into(),
-            NbtValue::String("Chest".into()),
-        )])];
-        save_block_entities(&database, -2, 5, 0, &block_entities, true)
-            .expect("save block entities");
-
-        let actor = ActorRecord {
-            storage_key: actor_key_from_unique_id(123),
-            raw_nbt: vec![10, 0, 0, 0, 42],
-        };
-        save_actor_records(&database, -2, 5, 0, &[actor.clone()], true)
-            .expect("save modern actor");
-        let legacy_entities = vec![NbtValue::Compound(vec![(
-            "id".into(),
-            NbtValue::String("minecraft:pig".into()),
-        )])];
-        save_legacy_entities(&database, -2, 5, 0, &legacy_entities, true)
-            .expect("save legacy entities");
-
-        let loaded = load_chunk_column(
-            &database,
-            -2,
-            5,
-            0,
-            -1..=0,
-            |_, _| Some(1),
-            |id, data| u32::from(id) * 16 + u32::from(data),
-        )
-        .expect("load column")
-        .expect("column exists");
-
-        assert_eq!(loaded.header.version, CURRENT_LEVEL_CHUNK_VERSION);
-        assert_eq!(loaded.header.state, ChunkState::Finished);
-        assert_eq!(loaded.sections.len(), 1);
-        assert_eq!(loaded.sections[0].section_y, -1);
-        assert_eq!(loaded.sections[0].layers.len(), 2);
-        assert_eq!(loaded.height_map, height_map_3d);
-        assert_eq!(loaded.biome_2d, None);
-        assert_eq!(loaded.biome_3d, Some(vec![biome_section_a, biome_section_b]));
-        assert_eq!(loaded.block_entities, block_entities);
-        assert_eq!(loaded.actor_records, Some(vec![actor]));
-        assert_eq!(loaded.legacy_entity_records, legacy_entities);
-    }
 
     #[test]
-    fn complete_chunk_column_falls_back_to_2d_biomes_when_data3d_is_absent() {
+    fn chunk_column_snapshot_prefers_data3d_over_data2d() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
-        save_chunk_metadata(&database, 1, -3, 0, ChunkState::Finished, true)
+        save_chunk_metadata(&database, 2, -5, 0, ChunkState::Finished, true)
             .expect("save metadata");
-        let mut heights = [0u16; 256];
-        heights[0] = 91;
-        let mut biomes = [0u8; 256];
-        biomes[0] = 6;
-        save_chunk_data2d(&database, 1, -3, 0, &heights, &biomes, true)
+
+        let mut heights_3d = [0u16; 256];
+        heights_3d[9] = 88;
+        let mut heights_2d = [0u16; 256];
+        heights_2d[9] = 12;
+        let biome_3d = PalettedStorage::new(4);
+        save_chunk_data3d(&database, 2, -5, 0, &heights_3d, &[biome_3d.clone()], true)
+            .expect("save DATA_3D");
+        save_chunk_data2d(&database, 2, -5, 0, &heights_2d, &[3; 256], true)
             .expect("save DATA_2D");
 
-        let loaded = load_chunk_column(
+        let column = load_chunk_column_snapshot(
             &database,
-            1,
-            -3,
+            2,
+            -5,
             0,
-            -4..=19,
+            -1,
+            -1,
             |_, _| Some(0),
             |id, data| u32::from(id) + u32::from(data),
         )
-        .expect("load column")
-        .expect("column exists");
+        .expect("load chunk column")
+        .expect("chunk exists");
 
-        assert_eq!(loaded.height_map, heights);
-        assert_eq!(loaded.biome_2d, Some(biomes));
-        assert_eq!(loaded.biome_3d, None);
-        assert!(loaded.sections.is_empty());
+        assert_eq!(column.height_map, heights_3d);
+        assert_eq!(column.biomes_2d, None);
+        assert_eq!(column.biomes_3d, Some(vec![biome_3d]));
     }
+
 
 }
