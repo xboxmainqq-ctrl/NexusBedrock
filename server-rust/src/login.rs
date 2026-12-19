@@ -98,10 +98,11 @@ pub fn parse_connection_request(input: &[u8]) -> Result<LoginConnectionRequest, 
             .filter(|number| *number <= u8::MAX as u64)
             .ok_or(LoginRequestError::InvalidAuthenticationType)? as u8,
     };
-    let multiplayer_token = value
-        .get("Token")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
+    let multiplayer_token = match value.get("Token") {
+        None => "",
+        Some(serde_json::Value::String(token)) => token.as_str(),
+        Some(_) => return Err(LoginRequestError::InvalidMultiplayerToken),
+    };
     if multiplayer_token.len() > MAX_JWT_BYTES
         || (!multiplayer_token.is_empty()
             && multiplayer_token.bytes().any(|b| b.is_ascii_whitespace()))
