@@ -32,7 +32,9 @@ impl std::fmt::Display for LoginDecodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::WrongPacketId => write!(f, "expected Bedrock Login packet (ID 1)"),
-            Self::TruncatedProtocolVersion => write!(f, "Login packet has no complete protocol version"),
+            Self::TruncatedProtocolVersion => {
+                write!(f, "Login packet has no complete protocol version")
+            }
             Self::TruncatedLength => write!(f, "Login connection-request length is truncated"),
             Self::LengthTooLarge => write!(f, "Login connection request exceeds 128 KiB"),
             Self::TruncatedConnectionRequest => write!(f, "Login connection request is truncated"),
