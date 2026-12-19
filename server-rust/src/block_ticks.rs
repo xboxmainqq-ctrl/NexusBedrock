@@ -90,9 +90,13 @@ pub fn decode_block_tick_queue(bytes: &[u8]) -> Result<Vec<PendingBlockTick>, Bl
             return Err(BlockTickError::InvalidEntry);
         };
         let block_state = match field(entry, "blockState") {
-            Some(NbtValue::Compound(state)) => Some(NbtValue::Compound(state.clone())),
+            Some(NbtValue::Compound(state))
+                if field(state, "name").is_some() =>
+            {
+                Some(NbtValue::Compound(state.clone()))
+            }
+            Some(NbtValue::Compound(_)) | None => None,
             Some(_) => return Err(BlockTickError::InvalidField("blockState")),
-            None => None,
         };
         let legacy_tile_id = match field(entry, "tileID") {
             Some(NbtValue::Byte(value)) => Some(*value),
@@ -228,6 +232,30 @@ mod tests {
         let encoded = encode_block_tick_queue(&ticks).unwrap().unwrap();
         assert_eq!(decode_block_tick_queue(&encoded).unwrap(), ticks);
         assert_eq!(encode_block_tick_queue(&[]).unwrap(), None);
+    }
+
+    #[test]
+    fn falls_back_to_legacy_tile_id_when_modern_state_has_no_name() {
+        let root = NbtValue::Compound(vec![
+            ("currentTick".into(), NbtValue::Int(0)),
+            (
+                "tickList".into(),
+                NbtValue::List(vec![NbtValue::Compound(vec![
+                    ("x".into(), NbtValue::Int(4)),
+                    ("y".into(), NbtValue::Int(5)),
+                    ("z".into(), NbtValue::Int(6)),
+                    ("blockState".into(), NbtValue::Compound(Vec::new())),
+                    ("tileID".into(), NbtValue::Byte(51)),
+                    ("time".into(), NbtValue::Long(7)),
+                ])]),
+            ),
+        ]);
+        let encoded = nbt::encode_root("", &root).unwrap();
+        let ticks = decode_block_tick_queue(&encoded).unwrap();
+        assert_eq!(ticks.len(), 1);
+        assert!(ticks[0].block_state.is_none());
+        assert_eq!(ticks[0].legacy_tile_id, Some(51));
+        assert_eq!(ticks[0].delay, 7);
     }
 
     #[test]
