@@ -805,7 +805,6 @@ pub fn delete_subchunk(
     Ok(())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1223,8 +1222,7 @@ mod tests {
         let biome_3d = PalettedStorage::new(4);
         save_chunk_data3d(&database, 2, -5, 0, &heights_3d, &[biome_3d.clone()], true)
             .expect("save DATA_3D");
-        save_chunk_data2d(&database, 2, -5, 0, &heights_2d, &[3; 256], true)
-            .expect("save DATA_2D");
+        save_chunk_data2d(&database, 2, -5, 0, &heights_2d, &[3; 256], true).expect("save DATA_2D");
 
         let column = load_chunk_column_snapshot(
             &database,
@@ -1243,6 +1241,4 @@ mod tests {
         assert_eq!(column.biomes_2d, None);
         assert_eq!(column.biomes_3d, Some(vec![biome_3d]));
     }
-
-
 }
