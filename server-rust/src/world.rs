@@ -496,12 +496,16 @@ mod tests {
 
         let unloaded = world.unload_chunk(4, -2).unwrap().unwrap();
         assert_eq!(
-            unloaded.read().unwrap().get_block(LocalBlockPos {
-                x: 1,
-                y: 70,
-                z: 1,
-                layer: 0,
-            }).runtime_id,
+            unloaded
+                .read()
+                .unwrap()
+                .get_block(LocalBlockPos {
+                    x: 1,
+                    y: 70,
+                    z: 1,
+                    layer: 0,
+                })
+                .runtime_id,
             12
         );
         assert_eq!(world.chunk_count().unwrap(), 0);
