@@ -5,8 +5,14 @@
 
 use std::fmt;
 
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use base64::Engine;
+use serde::Deserialize;
+
 pub const MAX_SDP_BYTES: usize = 256 * 1024;
 const MAX_FINGERPRINTS: usize = 16;
+const MAX_IDENTITY_BYTES: usize = 64 * 1024;
+const MAX_DECODED_IDENTITY_BYTES: usize = 48 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fingerprint {
@@ -30,6 +36,10 @@ pub enum SdpError {
     EmptyIdentity,
     InvalidFingerprint,
     TooManyFingerprints,
+    InvalidIdentityEncoding,
+    InvalidIdentityJson,
+    InvalidIdentityProtocol,
+    InvalidAssertionJson,
 }
 
 impl fmt::Display for SdpError {
@@ -40,6 +50,47 @@ impl fmt::Display for SdpError {
 
 impl std::error::Error for SdpError {}
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientIdentity {
+    pub auth_domain: String,
+    pub token: String,
+    pub fingerprints_jws: String,
+}
+
+#[derive(Deserialize)]
+struct IdentityEnvelope { idp: IdentityProvider, assertion: String }
+#[derive(Deserialize)]
+struct IdentityProvider { domain: String, protocol: String }
+#[derive(Deserialize)]
+struct IdentityAssertion { token: String, fingerprints: String }
+
+/// Decode and structurally validate the identity envelope. Cryptographic
+/// JWT and detached-JWS verification must still happen separately.
+pub fn parse_client_identity(encoded: &str) -> Result<ClientIdentity, SdpError> {
+    if encoded.is_empty() || encoded.len() > MAX_IDENTITY_BYTES {
+        return Err(SdpError::InvalidIdentityEncoding);
+    }
+    let decoded = STANDARD.decode(encoded)
+        .or_else(|_| STANDARD_NO_PAD.decode(encoded))
+        .map_err(|_| SdpError::InvalidIdentityEncoding)?;
+    if decoded.len() > MAX_DECODED_IDENTITY_BYTES {
+        return Err(SdpError::InvalidIdentityEncoding);
+    }
+    let envelope: IdentityEnvelope = serde_json::from_slice(&decoded)
+        .map_err(|_| SdpError::InvalidIdentityJson)?;
+    if envelope.idp.protocol != "default" || envelope.idp.domain.is_empty()
+        || envelope.idp.domain.len() > 255
+        || envelope.idp.domain.bytes().any(|b| b.is_ascii_whitespace()) {
+        return Err(SdpError::InvalidIdentityProtocol);
+    }
+    let assertion: IdentityAssertion = serde_json::from_str(&envelope.assertion)
+        .map_err(|_| SdpError::InvalidAssertionJson)?;
+    if assertion.token.is_empty() || assertion.token.len() > 32 * 1024
+        || assertion.fingerprints.is_empty() || assertion.fingerprints.len() > 16 * 1024 {
+        return Err(SdpError::InvalidAssertionJson);
+    }
+    Ok(ClientIdentity { auth_domain: envelope.idp.domain, token: assertion.token, fingerprints_jws: assertion.fingerprints })
+}
 /// Build the canonical JSON payload required by NetherNet's detached JWS.
 pub fn canonical_fingerprint_payload(fingerprints: &[Fingerprint]) -> Result<String, SdpError> {
     if fingerprints.is_empty() || fingerprints.len() > MAX_FINGERPRINTS {
