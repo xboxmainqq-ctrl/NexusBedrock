@@ -295,8 +295,8 @@ where
     for runtime_id in storage.palette() {
         let state = state_for_runtime(*runtime_id)
             .ok_or(PaletteSerializationError::MissingRuntimeState(*runtime_id))?;
-        let encoded = crate::nbt::encode_root("", &state)
-            .map_err(PaletteSerializationError::Nbt)?;
+        let encoded =
+            crate::nbt::encode_root("", &state).map_err(PaletteSerializationError::Nbt)?;
         output.extend_from_slice(&encoded);
     }
     Ok(output)
