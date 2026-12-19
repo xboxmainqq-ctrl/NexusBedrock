@@ -101,7 +101,8 @@ fn normalize_double_vector(
                 let Some(value) = number_as_f64(&items[index]) else {
                     return false;
                 };
-                if !value.is_finite() || (coordinate && value.abs() > ENTITY_COORDINATES_MAX_VALUE) {
+                if !value.is_finite() || (coordinate && value.abs() > ENTITY_COORDINATES_MAX_VALUE)
+                {
                     return false;
                 }
                 values[index] = value;
