@@ -95,8 +95,8 @@ where
             .ok_or(SubChunkError::Truncated)?;
         layers.push(storage);
     }
-    if offset != bytes.len() {
-        return Err(SubChunkError::TrailingBytes);
+    while layers.len() < 2 {
+        layers.push(PalettedStorage::new(0));
     }
     Ok((section_y, layers))
 }
@@ -190,6 +190,23 @@ mod tests {
     }
 
     #[test]
+    fn v9_decoder_matches_nukkit_layer_and_trailing_byte_behavior() {
+        let disk = encode_disk_storage(&PalettedStorage::new(0), state).unwrap();
+        let mut encoded = vec![9, 3, 0];
+        for _ in 0..3 {
+            encoded.extend_from_slice(&disk);
+        }
+        encoded.extend_from_slice(&[0xaa, 0xbb]);
+        let (_, layers) = decode_subchunk_v9(&encoded, |_, _| Some(0)).unwrap();
+        assert_eq!(layers.len(), 3);
+
+        let mut one_layer = vec![9, 1, 0];
+        one_layer.extend_from_slice(&disk);
+        let (_, layers) = decode_subchunk_v9(&one_layer, |_, _| Some(0)).unwrap();
+        assert_eq!(layers.len(), 2);
+    }
+
+    #[test]
     fn rejects_trailing_subchunk_bytes() {
         let encoded = encode_subchunk_v9(0, &[PalettedStorage::new(0)], |_, id| state(id)).unwrap();
         let mut corrupted = encoded;
@@ -210,10 +227,7 @@ mod tests {
             decode_subchunk_v9_header(&[8, 1, 0]).unwrap_err(),
             SubChunkError::InvalidVersion(8)
         );
-        assert_eq!(
-            decode_subchunk_v9_header(&[9, 3, 0]).unwrap_err(),
-            SubChunkError::InvalidLayerCount
-        );
+        assert_eq!(decode_subchunk_v9_header(&[9, 3, 0]).unwrap(), (3, 0));
     }
 }
 
