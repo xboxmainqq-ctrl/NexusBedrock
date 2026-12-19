@@ -219,3 +219,81 @@ mod tests {
         );
     }
 }
+
+/// Decodes the legacy sub-chunk versions supported by Nukkit-MOT.
+///
+/// Versions 1 and 8 store persistent block-state palettes; versions 2 through 7
+/// store the pre-palette block ID and metadata arrays. Version 9 embeds section Y.
+pub fn decode_subchunk_compatible<F, L>(
+    bytes: &[u8],
+    fallback_section_y: i8,
+    mut runtime_for_state: F,
+    mut runtime_for_legacy: L,
+) -> Result<(i8, Vec<PalettedStorage>), SubChunkError>
+where
+    F: FnMut(usize, &NbtValue) -> Option<u32>,
+    L: FnMut(u16, u8) -> u32,
+{
+    let version = *bytes.first().ok_or(SubChunkError::Truncated)?;
+    let payload = &bytes[1..];
+    match version {
+        1 => {
+            let (storage, consumed) = decode_disk_storage(payload, |state| runtime_for_state(0, state))
+                .map_err(SubChunkError::PaletteDecode)?;
+            if consumed != payload.len() {
+                return Err(SubChunkError::TrailingBytes);
+            }
+            Ok((fallback_section_y, vec![storage, PalettedStorage::new(0)]))
+        }
+        2..=7 => {
+            if payload.len() < 6144 {
+                return Err(SubChunkError::Truncated);
+            }
+            let block_ids = &payload[..4096];
+            let block_data = &payload[4096..6144];
+            let mut storage = PalettedStorage::new(0);
+            for index in 0..4096 {
+                let packed = block_data[index >> 1];
+                let metadata = if index & 1 == 0 { packed & 0x0f } else { packed >> 4 };
+                storage.set(index, runtime_for_legacy(u16::from(block_ids[index]), metadata))
+                    .map_err(|_| SubChunkError::InvalidLayerCount)?;
+            }
+            // Nukkit-MOT skips one optional 4096-byte legacy light payload.
+            let remaining = payload.len() - 6144;
+            if remaining != 0 && remaining != 4096 {
+                return Err(SubChunkError::TrailingBytes);
+            }
+            Ok((fallback_section_y, vec![storage, PalettedStorage::new(0)]))
+        }
+        8 | 9 => {
+            let has_section_y = version == 9;
+            let header_len = if has_section_y { 2 } else { 1 };
+            if payload.len() < header_len {
+                return Err(SubChunkError::Truncated);
+            }
+            let layer_count = usize::from(payload[0]);
+            if layer_count == 0 || layer_count > MAX_SUBCHUNK_LAYERS {
+                return Err(SubChunkError::InvalidLayerCount);
+            }
+            let section_y = if has_section_y { payload[1] as i8 } else { fallback_section_y };
+            let mut offset = header_len;
+            let mut layers = Vec::with_capacity(layer_count.max(2));
+            for layer_index in 0..layer_count {
+                let (storage, consumed) = decode_disk_storage(
+                    payload.get(offset..).ok_or(SubChunkError::Truncated)?,
+                    |state| runtime_for_state(layer_index, state),
+                ).map_err(SubChunkError::PaletteDecode)?;
+                offset = offset.checked_add(consumed).ok_or(SubChunkError::Truncated)?;
+                layers.push(storage);
+            }
+            if offset != payload.len() {
+                return Err(SubChunkError::TrailingBytes);
+            }
+            while layers.len() < 2 {
+                layers.push(PalettedStorage::new(0));
+            }
+            Ok((section_y, layers))
+        }
+        other => Err(SubChunkError::InvalidVersion(other)),
+    }
+}
