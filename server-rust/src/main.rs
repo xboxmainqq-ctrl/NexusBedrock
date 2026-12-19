@@ -21,6 +21,7 @@ mod status;
 mod subchunk;
 mod webrtc_transport;
 mod world;
+mod world_storage;
 
 #[tokio::main]
 async fn main() {
