@@ -67,6 +67,16 @@ pub fn encode_root(name: &str, value: &NbtValue) -> Result<Vec<u8>, NbtError> {
 }
 
 pub fn decode_root(bytes: &[u8]) -> Result<(String, NbtValue), NbtError> {
+    let (name, value, consumed) = decode_root_prefix(bytes)?;
+    if consumed != bytes.len() {
+        return Err(NbtError::TrailingBytes);
+    }
+    Ok((name, value))
+}
+
+/// Decodes one named-root compound from the start of a larger byte stream.
+/// Returns the number of bytes consumed, allowing consecutive NBT palette entries.
+pub fn decode_root_prefix(bytes: &[u8]) -> Result<(String, NbtValue, usize), NbtError> {
     if bytes.len() > MAX_NBT_BYTES {
         return Err(NbtError::LengthLimit);
     }
@@ -77,10 +87,7 @@ pub fn decode_root(bytes: &[u8]) -> Result<(String, NbtValue), NbtError> {
     }
     let name = cursor.read_string()?;
     let value = cursor.read_payload(tag, 0)?;
-    if cursor.offset != bytes.len() {
-        return Err(NbtError::TrailingBytes);
-    }
-    Ok((name, value))
+    Ok((name, value, cursor.offset))
 }
 
 fn write_string(out: &mut Vec<u8>, value: &str) -> Result<(), NbtError> {
