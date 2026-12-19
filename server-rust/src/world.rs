@@ -145,10 +145,11 @@ impl World {
             z: z.rem_euclid(CHUNK_WIDTH) as u8,
             layer,
         };
-        Ok(chunk
+        let state = chunk
             .read()
             .map_err(|_| WorldError::PoisonedLock)?
-            .get_block(pos))
+            .get_block(pos);
+        Ok(state)
     }
 
     pub fn set_block(
@@ -171,10 +172,11 @@ impl World {
             z: z.rem_euclid(CHUNK_WIDTH) as u8,
             layer,
         };
-        Ok(chunk
+        let changed = chunk
             .write()
             .map_err(|_| WorldError::PoisonedLock)?
-            .set_block(pos, state))
+            .set_block(pos, state);
+        Ok(changed)
     }
 }
 
