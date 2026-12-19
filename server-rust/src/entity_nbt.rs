@@ -512,6 +512,20 @@ mod tests {
         ])
     }
 
+    fn serializable_entity(id: &str) -> NbtValue {
+        NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String(id.into())),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Double(12.0),
+                    NbtValue::Double(64.5),
+                    NbtValue::Double(-3.0),
+                ]),
+            ),
+        ])
+    }
+
     #[test]
     fn normalizes_identifier_vectors_and_base_defaults() {
         let mut entity = NbtValue::Compound(vec![
@@ -659,7 +673,7 @@ mod tests {
 
     #[test]
     fn loads_modern_actor_nbt_and_preserves_unloadable_records() {
-        let loadable = crate::nbt::encode_root("", &base_entity("Pig")).unwrap();
+        let loadable = crate::nbt::encode_root("", &serializable_entity("Pig")).unwrap();
         let preserved = vec![0xde, 0xad, 0xbe, 0xef];
         let records = vec![
             crate::world_storage::ActorRecord {
@@ -687,12 +701,12 @@ mod tests {
 
     #[test]
     fn falls_back_to_legacy_entities_when_modern_records_are_not_loadable() {
-        let modern = crate::nbt::encode_root("", &base_entity("removed:plugin_entity")).unwrap();
+        let modern = crate::nbt::encode_root("", &serializable_entity("removed:plugin_entity")).unwrap();
         let modern_record = crate::world_storage::ActorRecord {
             storage_key: [9; 8],
             raw_nbt: modern,
         };
-        let legacy = base_entity("Pig");
+        let legacy = serializable_entity("Pig");
 
         let result = prepare_chunk_entities(
             Some(vec![modern_record]),
