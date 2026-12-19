@@ -82,7 +82,7 @@ SDP bodies, concurrent connections, and active sessions are bounded.
 
 The first Bedrock `LoginPacket` now has a bounded envelope decoder in
 `src/login.rs`. It reads the big-endian client protocol integer and the
-length-prefixed connection-request string, with a 128 KiB cap and strict
+length-prefixed opaque connection-request bytes, with a 128 KiB cap and strict
 truncation/trailing-byte checks. The inner connection-request token structure
 is intentionally kept opaque at this stage: its identity chain, multiplayer
 token, client-data JWT, and client public key still require cryptographic
