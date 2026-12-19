@@ -96,6 +96,10 @@ pub enum PaletteError {
     InvalidWordCount,
     InvalidHeader,
     InvalidPaletteIndex,
+    InvalidHeader,
+    InvalidPaletteLength,
+    Truncated,
+    Nbt(crate::nbt::NbtError),
 }
 
 /// Nukkit's packed bit array: V3/V5/V6 use padded words; other versions use
@@ -280,6 +284,83 @@ pub enum PaletteSerializationError {
     Nbt(crate::nbt::NbtError),
 }
 
+/// Decodes the persistent palette representation written by encode_disk_storage.
+/// The callback maps vanilla block-state NBT compounds to this process's runtime IDs.
+pub fn decode_disk_storage<F>(
+    bytes: &[u8],
+    mut runtime_for_state: F,
+) -> Result<(PalettedStorage, usize), PaletteError>
+where
+    F: FnMut(&crate::nbt::NbtValue) -> Option<u32>,
+{
+    if bytes.is_empty() {
+        return Err(PaletteError::Truncated);
+    }
+    let header = bytes[0];
+    if header & 1 != 0 {
+        return Err(PaletteError::InvalidHeader);
+    }
+    let bits = header >> 1;
+    let version = match bits {
+        0 => BitArrayVersion::V0,
+        1 => BitArrayVersion::V1,
+        2 => BitArrayVersion::V2,
+        3 => BitArrayVersion::V3,
+        4 => BitArrayVersion::V4,
+        5 => BitArrayVersion::V5,
+        6 => BitArrayVersion::V6,
+        8 => BitArrayVersion::V8,
+        16 => BitArrayVersion::V16,
+        _ => return Err(PaletteError::InvalidHeader),
+    };
+
+    let word_count = version.words_for(SECTION_BLOCK_COUNT);
+    let words_end = 1usize
+        .checked_add(word_count.checked_mul(4).ok_or(PaletteError::InvalidWordCount)?)
+        .ok_or(PaletteError::InvalidWordCount)?;
+    let words_bytes = bytes.get(1..words_end).ok_or(PaletteError::Truncated)?;
+    let mut words = Vec::with_capacity(word_count);
+    for chunk in words_bytes.chunks_exact(4) {
+        words.push(u32::from_le_bytes(chunk.try_into().unwrap()));
+    }
+
+    let (palette_len, mut offset) = if version == BitArrayVersion::V0 {
+        (1usize, words_end)
+    } else {
+        let count_bytes = bytes.get(words_end..words_end + 4).ok_or(PaletteError::Truncated)?;
+        let count = u32::from_le_bytes(count_bytes.try_into().unwrap()) as usize;
+        (count, words_end + 4)
+    };
+    if palette_len == 0 || palette_len > 65_536 {
+        return Err(PaletteError::InvalidPaletteLength);
+    }
+    if palette_len > (version.max_value() as usize + 1) {
+        return Err(PaletteError::InvalidPaletteLength);
+    }
+
+    let mut palette = Vec::with_capacity(palette_len);
+    for _ in 0..palette_len {
+        let (name, state, consumed) = crate::nbt::decode_root_prefix(
+            bytes.get(offset..).ok_or(PaletteError::Truncated)?,
+        )
+        .map_err(PaletteError::Nbt)?;
+        if !name.is_empty() || !matches!(state, crate::nbt::NbtValue::Compound(_)) {
+            return Err(PaletteError::InvalidPaletteLength);
+        }
+        let runtime_id = runtime_for_state(&state).ok_or(PaletteError::InvalidPaletteIndex)?;
+        palette.push(runtime_id);
+        offset = offset.checked_add(consumed).ok_or(PaletteError::Truncated)?;
+    }
+
+    let indices = PackedIndices::from_words(version, SECTION_BLOCK_COUNT, words)?;
+    for index in 0..SECTION_BLOCK_COUNT {
+        if indices.get(index)? as usize >= palette_len {
+            return Err(PaletteError::InvalidPaletteIndex);
+        }
+    }
+    Ok((PalettedStorage { palette, indices }, offset))
+}
+
 /// Encodes a persistent Bedrock block layer: palette header, packed words,
 /// palette length, then one little-endian named-root NBT compound per state.
 /// The resolver must return the vanilla { name, states, version } compound
@@ -341,6 +422,40 @@ mod tests {
             &[10, 0, 0]
         );
         assert_eq!(encoded.last(), Some(&0));
+    }
+
+    #[test]
+    fn disk_storage_decodes_consecutive_nbt_palette_entries() {
+        let mut storage = PalettedStorage::new(0);
+        storage.set(0, 7).unwrap();
+        storage.set(4095, 9).unwrap();
+        let encode_state = |id| {
+            Some(NbtValue::Compound(vec![
+                ("name".into(), NbtValue::String(format!("minecraft:block_{id}"))),
+                ("states".into(), NbtValue::Compound(vec![])),
+                ("version".into(), NbtValue::Int(1)),
+            ]))
+        };
+        let encoded = encode_disk_storage(&storage, encode_state).unwrap();
+        let (decoded, consumed) = decode_disk_storage(&encoded, |state| {
+            let entries = match state { NbtValue::Compound(entries) => entries, _ => return None };
+            let name = entries.iter().find_map(|(key, value)| {
+                if key == "name" { if let NbtValue::String(name) = value { Some(name.as_str()) } else { None } } else { None }
+            })?;
+            name.strip_prefix("minecraft:block_")?.parse::<u32>().ok()
+        }).unwrap();
+        assert_eq!(consumed, encoded.len());
+        assert_eq!(decoded.get(0).unwrap(), 7);
+        assert_eq!(decoded.get(4095).unwrap(), 9);
+        assert_eq!(decoded.palette(), &[0, 7, 9]);
+    }
+
+    #[test]
+    fn disk_storage_rejects_runtime_header_and_invalid_indices() {
+        assert_eq!(
+            decode_disk_storage(&[1], |_| Some(0)).unwrap_err(),
+            PaletteError::InvalidHeader
+        );
     }
 
     #[test]
