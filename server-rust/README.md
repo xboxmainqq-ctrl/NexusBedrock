@@ -4,9 +4,10 @@ An independent Minecraft Bedrock server implementation written in Rust.
 
 ## Status
 
-Early development. NexoraRust currently has tested VarInt and packet framing
-primitives plus a small diagnostic HTTP service. It does **not** yet accept
-Minecraft clients and cannot replace Nukkit MOT.
+Early development. NexoraRust currently has tested VarInt, packet framing,
+Bedrock batch compression primitives, NetherNet data-channel framing, and a
+small diagnostic HTTP service. It does **not** yet accept Minecraft clients
+and cannot replace Nukkit MOT.
 
 ## Target
 
@@ -50,6 +51,9 @@ make clients attempt a connection that cannot complete.
 
 - `src/codec.rs`: unsigned VarInt, packet framing, and length-prefixed
   packet-batch payload framing.
+- `src/compression.rs`: Bedrock batch compression header, zlib compression,
+  uncompressed batches, and bounded decompression. Snappy is identified but
+  deliberately rejected until its implementation is added.
 - `src/status.rs`: bounded, localhost-by-default HTTP health and status
   endpoints. It does not expose a game listener.
 - `src/nethernet.rs`: one-byte NetherNet data-channel frame encoding/decoding
@@ -57,16 +61,16 @@ make clients attempt a connection that cannot complete.
 - `src/server.rs`: target version/protocol constants and process startup.
 - `docs/NETHERNET.md`: verified transport flow, identity requirements, and implementation gates.
 
-The packet-batch helpers operate on an already decompressed payload. They do
-not implement compression, encryption, login packets, WebRTC, signaling,
-authenticated sessions, worlds, or gameplay.
+The packet-batch helpers operate on an already decompressed payload. These
+modules do not implement compression negotiation, encryption, login packets,
+WebRTC, signaling, authenticated sessions, worlds, or gameplay.
 
 ## Roadmap
 
 1. Reproducible build and CI
-2. VarInt, packet framing, and packet-batch payload primitives
+2. VarInt, packet framing, and packet-batch compression
 3. NetherNet signaling and WebRTC data channel
-4. Bedrock batch compression and encryption
+4. Compression negotiation and encryption
 5. Login handshake and authenticated sessions
 6. Minimal client join, then worlds/chunks/gameplay
 
