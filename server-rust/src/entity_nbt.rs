@@ -78,7 +78,11 @@ where
     let Some(NbtValue::String(identifier)) = get(fields, "identifier") else {
         return EntityNbtLoadStatus::Invalid;
     };
-    let Some(nukkit_id) = identifier_to_nukkit_id(identifier) else {
+    let identifier = identifier.clone();
+    let nukkit_id = identifier_to_nukkit_id(&identifier).or_else(|| {
+        can_create_entity(&identifier).then(|| identifier.clone())
+    });
+    let Some(nukkit_id) = nukkit_id else {
         return EntityNbtLoadStatus::PreserveOnly;
     };
     set(fields, "id", NbtValue::String(nukkit_id));
@@ -577,6 +581,40 @@ mod tests {
                 NbtValue::Float(0.0),
                 NbtValue::Float(0.0),
             ]))
+        );
+    }
+
+    #[test]
+    fn accepts_identifier_when_nukkit_can_create_it_without_runtime_mapping() {
+        let mut entity = NbtValue::Compound(vec![
+            (
+                "identifier".into(),
+                NbtValue::String("custom:registered_entity".into()),
+            ),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Double(1.0),
+                    NbtValue::Double(2.0),
+                    NbtValue::Double(3.0),
+                ]),
+            ),
+        ]);
+        assert_eq!(
+            normalize_for_nukkit_load(
+                &mut entity,
+                |id| id == "custom:registered_entity",
+                |_| None,
+                |_| None,
+            ),
+            EntityNbtLoadStatus::Loadable
+        );
+        let NbtValue::Compound(fields) = entity else {
+            panic!("compound expected");
+        };
+        assert_eq!(
+            get(&fields, "id"),
+            Some(&NbtValue::String("custom:registered_entity".into()))
         );
     }
 
