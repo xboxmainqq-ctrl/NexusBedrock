@@ -1,8 +1,8 @@
 //! NexoraRust — an independent Bedrock server implementation.
 
 mod auth;
-mod block_state_updater;
 mod bedrock_database;
+mod block_state_updater;
 mod chunk;
 mod chunk_section;
 mod chunk_state;
