@@ -55,7 +55,8 @@ make clients attempt a connection that cannot complete.
 - `src/compression.rs`: bounded Zlib and raw Snappy batch compression,
   including the one-byte batch algorithm header.
 - `src/network_settings.rs`: packet 143 serialization, including the
-  1.26.60 uint16 compression algorithm values.
+  1.26.60 uint16 compression algorithm values, plus outgoing batch encoding
+  driven by the negotiated Zlib, Snappy, or no-compression setting.
 - `src/webrtc_transport.rs`: WebRTC peer builder plus handlers for the two
   NetherNet data channels. It validates channel labels, decodes reliable /
   unreliable framing, decompresses batches, and parses packet boundaries.
