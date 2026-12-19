@@ -164,7 +164,10 @@ mod tests {
         assert!(queue.schedule(12, tick(3, 0, 1)));
         assert!(queue.drain_due(10).is_empty());
         let due = queue.drain_due(12);
-        assert_eq!(due.iter().map(|entry| entry.x).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(
+            due.iter().map(|entry| entry.x).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
         assert_eq!(queue.pending_count(), 0);
     }
 
