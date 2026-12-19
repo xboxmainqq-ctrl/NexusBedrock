@@ -1,0 +1,338 @@
+//! Bedrock sub-chunk paletted storage primitives ported from Nukkit-MOT BitArrayVersion,
+//! Pow2BitArray, PaddedBitArray and StateBlockStorage.
+//!
+//! This module handles packed palette indices. Vanilla block-state NBT palette entries are
+//! intentionally serialized by the NBT layer, which is a separate format component.
+
+pub const SECTION_BLOCK_COUNT: usize = 16 * 16 * 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BitArrayVersion {
+    V0,
+    V1,
+    V2,
+    V3,
+    V4,
+    V5,
+    V6,
+    V8,
+    V16,
+}
+
+impl BitArrayVersion {
+    pub const fn bits(self) -> u8 {
+        match self {
+            Self::V0 => 0,
+            Self::V1 => 1,
+            Self::V2 => 2,
+            Self::V3 => 3,
+            Self::V4 => 4,
+            Self::V5 => 5,
+            Self::V6 => 6,
+            Self::V8 => 8,
+            Self::V16 => 16,
+        }
+    }
+
+    pub const fn entries_per_word(self) -> usize {
+        match self {
+            Self::V0 => 0,
+            Self::V1 => 32,
+            Self::V2 => 16,
+            Self::V3 => 10,
+            Self::V4 => 8,
+            Self::V5 => 6,
+            Self::V6 => 5,
+            Self::V8 => 4,
+            Self::V16 => 2,
+        }
+    }
+
+    pub const fn max_value(self) -> u32 {
+        match self {
+            Self::V0 => 0,
+            Self::V1 => 1,
+            Self::V2 => 3,
+            Self::V3 => 7,
+            Self::V4 => 15,
+            Self::V5 => 31,
+            Self::V6 => 63,
+            Self::V8 => 255,
+            Self::V16 => 65535,
+        }
+    }
+
+    pub fn words_for(self, entries: usize) -> usize {
+        if self == Self::V0 {
+            0
+        } else {
+            entries.div_ceil(self.entries_per_word())
+        }
+    }
+
+    pub fn for_palette_size(size: usize) -> Self {
+        match size {
+            0..=1 => Self::V0,
+            2..=2 => Self::V1,
+            3..=4 => Self::V2,
+            5..=8 => Self::V3,
+            9..=16 => Self::V4,
+            17..=32 => Self::V5,
+            33..=64 => Self::V6,
+            65..=256 => Self::V8,
+            _ => Self::V16,
+        }
+    }
+
+    const fn header(self, runtime: bool) -> u8 {
+        (self.bits() << 1) | runtime as u8
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaletteError {
+    InvalidIndex,
+    PaletteTooLarge,
+    InvalidWordCount,
+    InvalidHeader,
+    InvalidPaletteIndex,
+}
+
+/// Nukkit's packed bit array: V3/V5/V6 use padded words; other versions use
+/// contiguous power-of-two bit fields. Values never cross a 32-bit word boundary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackedIndices {
+    version: BitArrayVersion,
+    len: usize,
+    words: Vec<u32>,
+}
+
+impl PackedIndices {
+    pub fn new(version: BitArrayVersion, len: usize) -> Self {
+        Self {
+            version,
+            len,
+            words: vec![0; version.words_for(len)],
+        }
+    }
+
+    pub fn from_words(
+        version: BitArrayVersion,
+        len: usize,
+        words: Vec<u32>,
+    ) -> Result<Self, PaletteError> {
+        if words.len() != version.words_for(len) {
+            return Err(PaletteError::InvalidWordCount);
+        }
+        Ok(Self {
+            version,
+            len,
+            words,
+        })
+    }
+
+    pub fn version(&self) -> BitArrayVersion {
+        self.version
+    }
+
+    pub fn words(&self) -> &[u32] {
+        &self.words
+    }
+
+    pub fn get(&self, index: usize) -> Result<u32, PaletteError> {
+        if index >= self.len {
+            return Err(PaletteError::InvalidIndex);
+        }
+        if self.version == BitArrayVersion::V0 {
+            return Ok(0);
+        }
+
+        let bits = usize::from(self.version.bits());
+        let (word_index, offset) = if matches!(
+            self.version,
+            BitArrayVersion::V3 | BitArrayVersion::V5 | BitArrayVersion::V6
+        ) {
+            let per_word = self.version.entries_per_word();
+            (index / per_word, (index % per_word) * bits)
+        } else {
+            let bit_index = index * bits;
+            (bit_index / 32, bit_index % 32)
+        };
+        Ok((self.words[word_index] >> offset) & self.version.max_value())
+    }
+
+    pub fn set(&mut self, index: usize, value: u32) -> Result<(), PaletteError> {
+        if index >= self.len {
+            return Err(PaletteError::InvalidIndex);
+        }
+        if value > self.version.max_value() {
+            return Err(PaletteError::PaletteTooLarge);
+        }
+        if self.version == BitArrayVersion::V0 {
+            return if value == 0 {
+                Ok(())
+            } else {
+                Err(PaletteError::PaletteTooLarge)
+            };
+        }
+
+        let bits = usize::from(self.version.bits());
+        let (word_index, offset) = if matches!(
+            self.version,
+            BitArrayVersion::V3 | BitArrayVersion::V5 | BitArrayVersion::V6
+        ) {
+            let per_word = self.version.entries_per_word();
+            (index / per_word, (index % per_word) * bits)
+        } else {
+            let bit_index = index * bits;
+            (bit_index / 32, bit_index % 32)
+        };
+        let mask = self.version.max_value() << offset;
+        self.words[word_index] =
+            (self.words[word_index] & !mask) | ((value << offset) & mask);
+        Ok(())
+    }
+
+    pub fn resize(&mut self, version: BitArrayVersion) -> Result<(), PaletteError> {
+        let mut next = Self::new(version, self.len);
+        for index in 0..self.len {
+            next.set(index, self.get(index)?)?;
+        }
+        *self = next;
+        Ok(())
+    }
+}
+
+/// One 16x16x16 Bedrock sub-chunk layer. Palette entries are runtime block IDs;
+/// disk NBT names/states are mapped by the block-state registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PalettedStorage {
+    palette: Vec<u32>,
+    indices: PackedIndices,
+}
+
+impl Default for PalettedStorage {
+    fn default() -> Self {
+        Self::new(0)
+    }
+}
+
+impl PalettedStorage {
+    pub fn new(air_runtime_id: u32) -> Self {
+        Self {
+            palette: vec![air_runtime_id],
+            indices: PackedIndices::new(BitArrayVersion::V0, SECTION_BLOCK_COUNT),
+        }
+    }
+
+    pub fn palette(&self) -> &[u32] {
+        &self.palette
+    }
+
+    pub fn get(&self, index: usize) -> Result<u32, PaletteError> {
+        let palette_index = self.indices.get(index)? as usize;
+        self.palette
+            .get(palette_index)
+            .copied()
+            .ok_or(PaletteError::InvalidPaletteIndex)
+    }
+
+    pub fn set(&mut self, index: usize, runtime_id: u32) -> Result<(), PaletteError> {
+        if let Some(palette_index) = self.palette.iter().position(|id| *id == runtime_id) {
+            return self.indices.set(index, palette_index as u32);
+        }
+
+        let palette_index = self.palette.len();
+        let needed = BitArrayVersion::for_palette_size(palette_index + 1);
+        if needed != self.indices.version() {
+            self.indices.resize(needed)?;
+        }
+        self.palette.push(runtime_id);
+        self.indices.set(index, palette_index as u32)
+    }
+
+    /// Header + packed little-endian words + palette length.
+    /// Palette NBT compounds follow this prefix in the complete Bedrock storage record.
+    pub fn encode_index_header(&self, runtime_palette: bool) -> Vec<u8> {
+        let version = self.indices.version();
+        let mut output = Vec::with_capacity(
+            1 + self.indices.words().len() * 4 + if version == BitArrayVersion::V0 { 0 } else { 4 },
+        );
+        output.push(version.header(runtime_palette));
+        if version != BitArrayVersion::V0 {
+            for word in self.indices.words() {
+                output.extend_from_slice(&word.to_le_bytes());
+            }
+            output.extend_from_slice(&(self.palette.len() as u32).to_le_bytes());
+        }
+        output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padded_versions_pack_without_crossing_words() {
+        for version in [BitArrayVersion::V3, BitArrayVersion::V5, BitArrayVersion::V6] {
+            let mut array = PackedIndices::new(version, SECTION_BLOCK_COUNT);
+            let max = version.max_value();
+            for index in [0, 1, 4, 5, 9, 10, 4095] {
+                array.set(index, max).unwrap();
+                assert_eq!(array.get(index).unwrap(), max);
+                array.set(index, 0).unwrap();
+                assert_eq!(array.get(index).unwrap(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn power_of_two_versions_pack_and_roundtrip() {
+        for version in [
+            BitArrayVersion::V1,
+            BitArrayVersion::V2,
+            BitArrayVersion::V4,
+            BitArrayVersion::V8,
+            BitArrayVersion::V16,
+        ] {
+            let mut array = PackedIndices::new(version, SECTION_BLOCK_COUNT);
+            let max = version.max_value();
+            for index in [0, 1, 15, 16, 31, 32, 4095] {
+                array.set(index, max).unwrap();
+                assert_eq!(array.get(index).unwrap(), max);
+            }
+        }
+    }
+
+    #[test]
+    fn palette_grows_and_preserves_existing_blocks() {
+        let mut storage = PalettedStorage::new(0);
+        storage.set(0, 1).unwrap();
+        storage.set(1, 2).unwrap();
+        for id in 3..=10 {
+            storage.set(id as usize, id).unwrap();
+        }
+        assert_eq!(storage.get(0).unwrap(), 1);
+        assert_eq!(storage.get(1).unwrap(), 2);
+        assert_eq!(storage.get(10).unwrap(), 10);
+        assert_eq!(storage.palette().len(), 11);
+        assert_eq!(storage.indices.version(), BitArrayVersion::V4);
+    }
+
+    #[test]
+    fn singleton_storage_has_only_header_byte() {
+        let storage = PalettedStorage::new(0);
+        assert_eq!(storage.encode_index_header(false), vec![0]);
+    }
+
+    #[test]
+    fn rejects_bad_indices_and_word_lengths() {
+        assert_eq!(
+            PackedIndices::from_words(BitArrayVersion::V4, 4096, vec![]),
+            Err(PaletteError::InvalidWordCount)
+        );
+        let storage = PalettedStorage::default();
+        assert_eq!(storage.get(4096), Err(PaletteError::InvalidIndex));
+    }
+}
