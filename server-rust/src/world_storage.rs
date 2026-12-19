@@ -18,6 +18,7 @@ use bytes::Bytes;
 
 #[derive(Debug)]
 pub enum WorldStorageError {
+    InvalidData2dLength(usize),
     Database(StorageError),
     SubChunk(SubChunkError),
     ChunkState(ChunkStateError),
@@ -27,6 +28,7 @@ impl std::fmt::Display for WorldStorageError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Database(error) => write!(formatter, "world database error: {error}"),
+            Self::InvalidData2dLength(length) => write!(formatter, "invalid DATA_2D length: {length}"),
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
             Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
         }
@@ -147,6 +149,59 @@ pub fn load_chunk_version(
         }
     }
     Ok(None)
+}
+
+
+/// Persists Nukkit-MOT's legacy 2D height map and biome column (256 LE u16 heights + 256 biome bytes).
+pub fn save_chunk_data2d(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    height_map: &[u16; 256],
+    biome_ids: &[u8; 256],
+    sync: bool,
+) -> Result<(), WorldStorageError> {
+    let mut value = Vec::with_capacity(768);
+    for height in height_map {
+        value.extend_from_slice(&height.to_le_bytes());
+    }
+    value.extend_from_slice(biome_ids);
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::Data2d).to_vec()
+    } else {
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data2d).to_vec()
+    };
+    database.put(&key, &value, sync)?;
+    Ok(())
+}
+
+/// Reads the 768-byte Nukkit-MOT DATA_2D record; absent records yield zero-filled arrays.
+pub fn load_chunk_data2d(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+) -> Result<Option<([u16; 256], [u8; 256])>, WorldStorageError> {
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::Data2d).to_vec()
+    } else {
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data2d).to_vec()
+    };
+    let Some(value) = database.get(&key)? else {
+        return Ok(None);
+    };
+    if value.len() != 768 {
+        return Err(WorldStorageError::InvalidData2dLength(value.len()));
+    }
+    let mut height_map = [0u16; 256];
+    for (index, height) in height_map.iter_mut().enumerate() {
+        let offset = index * 2;
+        *height = u16::from_le_bytes([value[offset], value[offset + 1]]);
+    }
+    let mut biome_ids = [0u8; 256];
+    biome_ids.copy_from_slice(&value[512..]);
+    Ok(Some((height_map, biome_ids)))
 }
 
 /// Persists one sub-chunk in the selected Bedrock dimension.
@@ -295,6 +350,31 @@ mod tests {
             .expect("save nether chunk metadata");
         assert_eq!(load_chunk_state(&database, 1, 2, 1).unwrap(), ChunkState::Generated);
         assert_eq!(load_chunk_state(&database, 1, 2, 0).unwrap(), ChunkState::Finished);
+    }
+
+    #[test]
+    fn saves_and_loads_nukkit_data2d_heightmap_and_biomes() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let mut heights = [0u16; 256];
+        let mut biomes = [0u8; 256];
+        heights[0] = 320;
+        heights[255] = 64;
+        biomes[0] = 7;
+        biomes[255] = 42;
+        save_chunk_data2d(&database, -2, 9, 0, &heights, &biomes, true)
+            .expect("save DATA_2D");
+        let (loaded_heights, loaded_biomes) =
+            load_chunk_data2d(&database, -2, 9, 0).unwrap().unwrap();
+        assert_eq!(loaded_heights, heights);
+        assert_eq!(loaded_biomes, biomes);
+    }
+
+    #[test]
+    fn missing_data2d_returns_none() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        assert!(load_chunk_data2d(&database, 0, 0, 0).unwrap().is_none());
     }
 
     #[test]
