@@ -315,7 +315,11 @@ where
 
     let word_count = version.words_for(SECTION_BLOCK_COUNT);
     let words_end = 1usize
-        .checked_add(word_count.checked_mul(4).ok_or(PaletteError::InvalidWordCount)?)
+        .checked_add(
+            word_count
+                .checked_mul(4)
+                .ok_or(PaletteError::InvalidWordCount)?,
+        )
         .ok_or(PaletteError::InvalidWordCount)?;
     let words_bytes = bytes.get(1..words_end).ok_or(PaletteError::Truncated)?;
     let mut words = Vec::with_capacity(word_count);
@@ -326,7 +330,9 @@ where
     let (palette_len, mut offset) = if version == BitArrayVersion::V0 {
         (1usize, words_end)
     } else {
-        let count_bytes = bytes.get(words_end..words_end + 4).ok_or(PaletteError::Truncated)?;
+        let count_bytes = bytes
+            .get(words_end..words_end + 4)
+            .ok_or(PaletteError::Truncated)?;
         let count = u32::from_le_bytes(count_bytes.try_into().unwrap()) as usize;
         (count, words_end + 4)
     };
@@ -339,16 +345,17 @@ where
 
     let mut palette = Vec::with_capacity(palette_len);
     for _ in 0..palette_len {
-        let (name, state, consumed) = crate::nbt::decode_root_prefix(
-            bytes.get(offset..).ok_or(PaletteError::Truncated)?,
-        )
-        .map_err(PaletteError::Nbt)?;
+        let (name, state, consumed) =
+            crate::nbt::decode_root_prefix(bytes.get(offset..).ok_or(PaletteError::Truncated)?)
+                .map_err(PaletteError::Nbt)?;
         if !name.is_empty() || !matches!(state, crate::nbt::NbtValue::Compound(_)) {
             return Err(PaletteError::InvalidPaletteLength);
         }
         let runtime_id = runtime_for_state(&state).ok_or(PaletteError::InvalidPaletteIndex)?;
         palette.push(runtime_id);
-        offset = offset.checked_add(consumed).ok_or(PaletteError::Truncated)?;
+        offset = offset
+            .checked_add(consumed)
+            .ok_or(PaletteError::Truncated)?;
     }
 
     let indices = PackedIndices::from_words(version, SECTION_BLOCK_COUNT, words)?;
@@ -430,19 +437,34 @@ mod tests {
         storage.set(4095, 9).unwrap();
         let encode_state = |id| {
             Some(NbtValue::Compound(vec![
-                ("name".into(), NbtValue::String(format!("minecraft:block_{id}"))),
+                (
+                    "name".into(),
+                    NbtValue::String(format!("minecraft:block_{id}")),
+                ),
                 ("states".into(), NbtValue::Compound(vec![])),
                 ("version".into(), NbtValue::Int(1)),
             ]))
         };
         let encoded = encode_disk_storage(&storage, encode_state).unwrap();
         let (decoded, consumed) = decode_disk_storage(&encoded, |state| {
-            let entries = match state { NbtValue::Compound(entries) => entries, _ => return None };
+            let entries = match state {
+                NbtValue::Compound(entries) => entries,
+                _ => return None,
+            };
             let name = entries.iter().find_map(|(key, value)| {
-                if key == "name" { if let NbtValue::String(name) = value { Some(name.as_str()) } else { None } } else { None }
+                if key == "name" {
+                    if let NbtValue::String(name) = value {
+                        Some(name.as_str())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
             })?;
             name.strip_prefix("minecraft:block_")?.parse::<u32>().ok()
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(consumed, encoded.len());
         assert_eq!(decoded.get(0).unwrap(), 7);
         assert_eq!(decoded.get(4095).unwrap(), 9);
