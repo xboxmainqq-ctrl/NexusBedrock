@@ -110,9 +110,6 @@ pub fn decode_subchunk_v9_header(bytes: &[u8]) -> Result<(usize, i8), SubChunkEr
         return Err(SubChunkError::InvalidVersion(bytes[0]));
     }
     let layer_count = usize::from(bytes[1]);
-    if layer_count == 0 || layer_count > MAX_SUBCHUNK_LAYERS {
-        return Err(SubChunkError::InvalidLayerCount);
-    }
     Ok((layer_count, bytes[2] as i8))
 }
 
@@ -277,9 +274,7 @@ where
                 return Err(SubChunkError::Truncated);
             }
             let layer_count = usize::from(payload[0]);
-            if layer_count == 0 || layer_count > MAX_SUBCHUNK_LAYERS {
-                return Err(SubChunkError::InvalidLayerCount);
-            }
+            // Nukkit-MOT allocates max(layer_count, 2) and reads every declared layer.
             // Nukkit-MOT's V9 serializer reads this byte but deliberately ignores it;
             // the subchunk key supplies the authoritative section Y.
             let section_y = fallback_section_y;
@@ -367,6 +362,23 @@ mod compatibility_tests {
         )
         .unwrap();
         assert_eq!(layers.len(), 2);
+    }
+
+    #[test]
+    fn palette_versions_accept_more_than_two_layers_like_nukkit() {
+        let disk = encode_disk_storage(&PalettedStorage::new(0), state).unwrap();
+        for version in [8, 9] {
+            let mut bytes = vec![version, 3];
+            if version == 9 {
+                bytes.push(0);
+            }
+            for _ in 0..3 {
+                bytes.extend_from_slice(&disk);
+            }
+            let (_, layers) =
+                decode_subchunk_compatible(&bytes, 0, |_, _| Some(0), |_, _| 0).unwrap();
+            assert_eq!(layers.len(), 3);
+        }
     }
 
     #[test]
