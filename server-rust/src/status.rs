@@ -172,11 +172,8 @@ mod tests {
         });
 
         let mut client = TcpStream::connect(address).unwrap();
-        write!(
-            client,
-            "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n"
-        )
-        .unwrap();
+        let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        client.write_all(request.as_bytes()).unwrap();
 
         let mut response = String::new();
         client.read_to_string(&mut response).unwrap();
