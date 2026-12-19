@@ -125,7 +125,9 @@ mod tests {
         assert!(valid_network_id("opaque-network-id"));
         assert!(valid_network_id("a".repeat(MAX_NETWORK_ID_BYTES).as_str()));
         assert!(!valid_network_id(""));
-        assert!(!valid_network_id("a".repeat(MAX_NETWORK_ID_BYTES + 1).as_str()));
+        assert!(!valid_network_id(
+            "a".repeat(MAX_NETWORK_ID_BYTES + 1).as_str()
+        ));
         assert!(!valid_network_id("bad/id"));
         assert!(!valid_network_id("bad\nid"));
     }
