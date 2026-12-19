@@ -45,7 +45,7 @@ impl std::fmt::Display for CompressionError {
             Self::PayloadTooLarge => write!(f, "Bedrock batch exceeds the 8 MiB limit"),
             Self::UnsupportedAlgorithm(id) => {
                 write!(f, "unsupported Bedrock compression algorithm {id}")
-            },
+            }
             Self::InvalidCompressedData => write!(f, "invalid compressed Bedrock batch"),
         }
     }
