@@ -101,9 +101,18 @@ mod tests {
 
     #[test]
     fn encodes_state_as_four_byte_little_endian_integer() {
-        assert_eq!(serialize_finalization_state(ChunkState::Generated), Ok([0, 0, 0, 0]));
-        assert_eq!(serialize_finalization_state(ChunkState::Populated), Ok([1, 0, 0, 0]));
-        assert_eq!(serialize_finalization_state(ChunkState::Finished), Ok([2, 0, 0, 0]));
+        assert_eq!(
+            serialize_finalization_state(ChunkState::Generated),
+            Ok([0, 0, 0, 0])
+        );
+        assert_eq!(
+            serialize_finalization_state(ChunkState::Populated),
+            Ok([1, 0, 0, 0])
+        );
+        assert_eq!(
+            serialize_finalization_state(ChunkState::Finished),
+            Ok([2, 0, 0, 0])
+        );
         assert_eq!(
             serialize_finalization_state(ChunkState::New),
             Err(ChunkStateError::NewChunkHasNoBedrockFinalizationState)
