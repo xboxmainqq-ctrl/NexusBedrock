@@ -489,16 +489,27 @@ where
             }
         }
         batch.delete(Bytes::from(legacy_entities_key));
-    } else if snapshot.legacy_entities.is_empty() {
-        batch.delete(Bytes::from(legacy_entities_key));
     } else {
-        let mut value = Vec::new();
-        for entity in &snapshot.legacy_entities {
-            let encoded = crate::nbt::encode_root("", entity)
-                .map_err(|error| WorldStorageError::Nbt(format!("{error:?}")))?;
-            value.extend_from_slice(&encoded);
+        let digest_key = actor_digest_key(chunk_x, chunk_z, dimension_id);
+        if let Some(old_digest) = database.get(&digest_key)? {
+            for old_key in old_digest.chunks_exact(8) {
+                let storage_key: [u8; 8] = old_key.try_into().expect("eight-byte actor key");
+                batch.delete(Bytes::from(actor_record_key(&storage_key)));
+            }
         }
-        batch.put(Bytes::from(legacy_entities_key), Bytes::from(value));
+        batch.delete(Bytes::from(digest_key));
+
+        if snapshot.legacy_entities.is_empty() {
+            batch.delete(Bytes::from(legacy_entities_key));
+        } else {
+            let mut value = Vec::new();
+            for entity in &snapshot.legacy_entities {
+                let encoded = crate::nbt::encode_root("", entity)
+                    .map_err(|error| WorldStorageError::Nbt(format!("{error:?}")))?;
+                value.extend_from_slice(&encoded);
+            }
+            batch.put(Bytes::from(legacy_entities_key), Bytes::from(value));
+        }
     }
 
     batch.put(
@@ -1531,6 +1542,61 @@ mod tests {
         assert_eq!(loaded.block_entities, block_entities);
         assert_eq!(loaded.actor_records, Some(vec![actor]));
         assert!(loaded.legacy_entities.is_empty());
+    }
+
+    #[test]
+    fn snapshot_save_without_modern_actors_cleans_old_actor_digest() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let actor = ActorRecord {
+            storage_key: actor_key_from_unique_id(901),
+            raw_nbt: vec![10, 0, 0, 0],
+        };
+        save_actor_records(&database, -3, 5, 0, &[actor.clone()], true).unwrap();
+
+        let legacy = NbtValue::Compound(vec![(
+            "id".into(),
+            NbtValue::String("Pig".into()),
+        )]);
+        let snapshot = ChunkColumnSnapshot {
+            header: ChunkColumnHeader {
+                version: CURRENT_LEVEL_CHUNK_VERSION,
+                state: ChunkState::Finished,
+            },
+            needs_rewrite: false,
+            subchunks: BTreeMap::new(),
+            height_map: [0; 256],
+            biomes_2d: Some([0; 256]),
+            biomes_3d: None,
+            block_entities: Vec::new(),
+            actor_records: None,
+            legacy_entities: vec![legacy.clone()],
+        };
+
+        save_chunk_column_snapshot(
+            &database,
+            -3,
+            5,
+            0,
+            -4,
+            19,
+            &snapshot,
+            |_, _| None,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(load_actor_records(&database, -3, 5, 0).unwrap(), None);
+        assert_eq!(
+            database
+                .get(&actor_record_key(&actor.storage_key))
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            load_legacy_entities(&database, -3, 5, 0).unwrap(),
+            vec![legacy]
+        );
     }
 
     #[test]
