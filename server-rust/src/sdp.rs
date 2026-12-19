@@ -310,6 +310,36 @@ mod tests {
     }
 
     #[test]
+    fn parses_detached_es384_jws_header_and_signature() {
+        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"ES384"}"#);
+        let signature = URL_SAFE_NO_PAD.encode(vec![7u8; 96]);
+        let compact = format!("{header}..{signature}");
+        let parsed = parse_detached_fingerprints_jws(&compact).unwrap();
+        assert_eq!(parsed.algorithm, "ES384");
+        assert_eq!(parsed.signature.len(), 96);
+    }
+
+    #[test]
+    fn rejects_non_detached_jws_payload() {
+        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"ES384"}"#);
+        let signature = URL_SAFE_NO_PAD.encode(vec![7u8; 96]);
+        assert_eq!(
+            parse_detached_fingerprints_jws(&format!("{header}.payload.{signature}")),
+            Err(SdpError::InvalidDetachedJws)
+        );
+    }
+
+    #[test]
+    fn rejects_unsupported_jws_algorithm() {
+        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
+        let signature = URL_SAFE_NO_PAD.encode(vec![7u8; 96]);
+        assert_eq!(
+            parse_detached_fingerprints_jws(&format!("{header}..{signature}")),
+            Err(SdpError::UnsupportedJwsAlgorithm)
+        );
+    }
+
+    #[test]
     fn fingerprint_payload_uses_canonical_json() {
         let fingerprints = vec![Fingerprint {
             algorithm: "SHA-256".to_owned(),
