@@ -27,7 +27,10 @@ impl std::fmt::Display for FrameError {
                 write!(f, "unreliable data channel cannot carry fragments")
             }
             Self::MessageTooLarge => write!(f, "reassembled NetherNet message is too large"),
-            Self::InvalidFrameLimit => write!(f, "maximum data-channel frame size must be at least one byte"),
+            Self::InvalidFrameLimit => write!(
+                f,
+                "maximum data-channel frame size must be at least one byte"
+            ),
             Self::TooManyFragments => write!(f, "reliable message needs more than 256 fragments"),
         }
     }
@@ -224,7 +227,6 @@ mod tests {
             Err(FrameError::FragmentOnUnreliableChannel)
         );
     }
-
 
     #[test]
     fn reliable_encoder_round_trips_fragmented_payload() {
