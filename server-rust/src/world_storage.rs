@@ -1630,7 +1630,7 @@ mod tests {
         let layers = vec![PalettedStorage::new(0), PalettedStorage::new(0)];
         save_subchunk(&database, 8, -4, 0, 0, &layers, |_, id| state(id), true).unwrap();
 
-        let packed_position = (2 << 12) | (3 << 8) | 4;
+        let packed_position: i32 = (2 << 12) | (3 << 8) | 4;
         let mut extra = Vec::new();
         extra.extend_from_slice(&1i32.to_le_bytes());
         extra.extend_from_slice(&packed_position.to_le_bytes());
@@ -1693,7 +1693,7 @@ mod tests {
         let layers = vec![PalettedStorage::new(0), PalettedStorage::new(0)];
         save_subchunk(&database, 8, -4, 0, 0, &layers, |_, id| state(id), true).unwrap();
 
-        let packed_position = (2 << 11) | (3 << 7) | 4;
+        let packed_position: i32 = (2 << 11) | (3 << 7) | 4;
         let mut extra = Vec::new();
         extra.extend_from_slice(&1i32.to_le_bytes());
         extra.extend_from_slice(&packed_position.to_le_bytes());
