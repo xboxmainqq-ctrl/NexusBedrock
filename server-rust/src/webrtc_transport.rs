@@ -9,8 +9,8 @@ use std::sync::Arc;
 use tokio::sync::Notify;
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::peer_connection::{
-    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
-    RTCIceGatheringState, RTCSessionDescription,
+    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCBundlePolicy,
+    RTCConfigurationBuilder, RTCIceGatheringState, RTCSessionDescription,
 };
 
 use crate::auth::verify_client_identity;
@@ -135,7 +135,9 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
 /// does not accept an SDP offer or authenticate a Minecraft client.
 pub async fn build_peer_connection(
 ) -> Result<(impl PeerConnection, Arc<Notify>), Box<dyn std::error::Error + Send + Sync>> {
-    let configuration = RTCConfigurationBuilder::default().build();
+    let configuration = RTCConfigurationBuilder::default()
+        .with_bundle_policy(RTCBundlePolicy::MaxBundle)
+        .build();
     let gathering_complete = Arc::new(Notify::new());
 
     let peer = PeerConnectionBuilder::new()
