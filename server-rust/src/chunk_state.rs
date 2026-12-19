@@ -28,7 +28,10 @@ impl std::fmt::Display for ChunkStateError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnsupportedValue(value) => {
-                write!(formatter, "unsupported Bedrock chunk finalization state: {value}")
+                write!(
+                    formatter,
+                    "unsupported Bedrock chunk finalization state: {value}"
+                )
             }
             Self::NewChunkHasNoBedrockFinalizationState => {
                 formatter.write_str("ungenerated chunks do not have a Bedrock finalization state")
