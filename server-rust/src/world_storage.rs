@@ -12,7 +12,8 @@ use crate::leveldb::{
 use crate::nbt::NbtValue;
 use crate::palette::PalettedStorage;
 use crate::subchunk::{
-    decode_subchunk_compatible, decode_subchunk_v9, decode_subchunk_v9_header, encode_subchunk_v9, SubChunkError,
+    decode_subchunk_compatible, decode_subchunk_v9, decode_subchunk_v9_header, encode_subchunk_v9,
+    SubChunkError,
 };
 use bedrock_leveldb::WriteBatch;
 use bytes::Bytes;
@@ -364,7 +365,8 @@ where
     F: FnMut(usize, &NbtValue) -> Option<u32>,
     L: FnMut(u16, u8) -> u32,
 {
-    let Some(bytes) = load_subchunk_raw(database, chunk_x, chunk_z, dimension_id, section_y)? else {
+    let Some(bytes) = load_subchunk_raw(database, chunk_x, chunk_z, dimension_id, section_y)?
+    else {
         return Ok(None);
     };
     let decoded = decode_subchunk_compatible(
