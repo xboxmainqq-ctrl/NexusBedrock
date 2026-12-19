@@ -99,6 +99,10 @@ pub const MAX_PACKETS_PER_BATCH: usize = 65_536;
 /// Compression and the outer batch header are deliberately handled by a
 /// separate layer. Each packet is encoded as: VarUInt byte length + packet.
 pub fn encode_packet_batch(packets: &[Packet]) -> Result<Vec<u8>, CodecError> {
+    if packets.len() > MAX_PACKETS_PER_BATCH {
+        return Err(CodecError::TooManyPackets);
+    }
+
     let mut output = Vec::new();
 
     for packet in packets {
@@ -204,6 +208,21 @@ mod tests {
     fn packet_batch_rejects_packet_without_id() {
         // One-byte packet length followed by an empty packet body.
         assert_eq!(decode_packet_batch(&[0]), Err(CodecError::TruncatedVarInt));
+    }
+
+    #[test]
+    fn packet_batch_encoder_rejects_too_many_packets() {
+        let packets = vec![
+            Packet {
+                id: 0,
+                payload: Vec::new(),
+            };
+            MAX_PACKETS_PER_BATCH + 1
+        ];
+        assert_eq!(
+            encode_packet_batch(&packets),
+            Err(CodecError::TooManyPackets)
+        );
     }
 
     #[test]
