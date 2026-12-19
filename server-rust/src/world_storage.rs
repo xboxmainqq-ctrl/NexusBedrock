@@ -843,12 +843,6 @@ pub fn load_actor_records(
     let Some(digest) = database.get(&digest_key)? else {
         return Ok(None);
     };
-    if digest.len() % 8 != 0 {
-        return Err(WorldStorageError::Nbt(format!(
-            "invalid actor digest length: {}",
-            digest.len()
-        )));
-    }
     let mut records = Vec::with_capacity(digest.len() / 8);
     for bytes in digest.chunks_exact(8) {
         let storage_key: [u8; 8] = bytes.try_into().expect("eight-byte digest item");
@@ -896,12 +890,6 @@ pub fn save_actor_records(
     }
 
     if let Some(old_digest) = old_digest {
-        if old_digest.len() % 8 != 0 {
-            return Err(WorldStorageError::Nbt(format!(
-                "invalid previous actor digest length: {}",
-                old_digest.len()
-            )));
-        }
         for bytes in old_digest.chunks_exact(8) {
             let key: [u8; 8] = bytes.try_into().expect("eight-byte digest item");
             if !retained.contains(&key) {
@@ -1575,4 +1563,30 @@ mod tests {
         ));
         assert_eq!(load_chunk_column_header(&database, 1, 2, 0).unwrap(), None);
     }
+    #[test]
+    fn modern_actor_digest_ignores_trailing_partial_key_and_missing_actor_value() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let stored = actor_key_from_unique_id(888);
+        let missing = actor_key_from_unique_id(999);
+        let mut digest = Vec::new();
+        digest.extend_from_slice(&stored);
+        digest.extend_from_slice(&missing);
+        digest.extend_from_slice(&[0xaa, 0xbb, 0xcc]);
+        database
+            .put(&actor_digest_key(-2, 4, 0), &digest, true)
+            .unwrap();
+        database
+            .put(&actor_record_key(&stored), &[10, 0, 0, 0, 1], true)
+            .unwrap();
+
+        assert_eq!(
+            load_actor_records(&database, -2, 4, 0).unwrap(),
+            Some(vec![ActorRecord {
+                storage_key: stored,
+                raw_nbt: vec![10, 0, 0, 0, 1],
+            }])
+        );
+    }
+
 }
