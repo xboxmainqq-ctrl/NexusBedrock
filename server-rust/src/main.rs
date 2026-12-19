@@ -5,6 +5,7 @@ mod compression;
 mod nethernet;
 mod network_settings;
 mod server;
+mod sdp;
 mod status;
 mod webrtc_transport;
 
