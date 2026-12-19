@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, HashSet};
 pub enum WorldStorageError {
     InvalidData2dLength(usize),
     InvalidData3dLength(usize),
+    InvalidBlockExtraDataLength(usize),
     UnsupportedChunkVersion(u8),
     InvalidSectionRange { min: i8, max: i8 },
     SectionOutsideDimension(i8),
@@ -43,6 +44,9 @@ impl std::fmt::Display for WorldStorageError {
             }
             Self::InvalidData3dLength(length) => {
                 write!(formatter, "invalid DATA_3D length: {length}")
+            }
+            Self::InvalidBlockExtraDataLength(length) => {
+                write!(formatter, "invalid BLOCK_EXTRA_DATA length: {length}")
             }
             Self::UnsupportedChunkVersion(version) => {
                 write!(formatter, "unsupported Nukkit chunk version: {version}")
@@ -122,6 +126,9 @@ pub fn save_chunk_metadata(
     };
 
     let mut batch = WriteBatch::new();
+    // Extra-block records have now been folded into the second sub-chunk layer.
+    batch.delete(Bytes::from(block_extra_data_key));
+
     batch.put(
         Bytes::from(version_key),
         Bytes::from_static(&[CURRENT_LEVEL_CHUNK_VERSION]),
@@ -238,6 +245,88 @@ pub fn load_chunk_column_header(
     Ok(Some(ChunkColumnHeader { version, state }))
 }
 
+/// Reads Nukkit-MOT's legacy extra-block records: count, then (packed position, full block ID).
+fn load_block_extra_data(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+) -> Result<BTreeMap<i16, u16>, WorldStorageError> {
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockExtraData).to_vec()
+    } else {
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::BlockExtraData)
+            .to_vec()
+    };
+    let Some(value) = database.get(&key)? else {
+        return Ok(BTreeMap::new());
+    };
+    if value.len() < 4 {
+        return Err(WorldStorageError::InvalidBlockExtraDataLength(value.len()));
+    }
+
+    let count = i32::from_le_bytes(value[..4].try_into().expect("four-byte count"));
+    let record_count = usize::try_from(count.max(0)).unwrap_or(0);
+    let required = 4usize
+        .checked_add(
+            record_count
+                .checked_mul(6)
+                .ok_or(WorldStorageError::InvalidBlockExtraDataLength(value.len()))?,
+        )
+        .ok_or(WorldStorageError::InvalidBlockExtraDataLength(value.len()))?;
+    if value.len() < required {
+        return Err(WorldStorageError::InvalidBlockExtraDataLength(value.len()));
+    }
+
+    let mut records = BTreeMap::new();
+    for index in 0..record_count {
+        let offset = 4 + index * 6;
+        let position =
+            i32::from_le_bytes(value[offset..offset + 4].try_into().unwrap()) as i16;
+        let full_block = u16::from_le_bytes([value[offset + 4], value[offset + 5]]);
+        records.insert(position, full_block);
+    }
+    Ok(records)
+}
+
+fn apply_block_extra_data<F>(
+    section_y: i8,
+    layers: &mut [PalettedStorage],
+    records: &BTreeMap<i16, u16>,
+    runtime_for_legacy: &mut F,
+) -> Result<(), WorldStorageError>
+where
+    F: FnMut(u16, u8) -> u32,
+{
+    if records.is_empty() {
+        return Ok(());
+    }
+    let Some(second_layer) = layers.get_mut(1) else {
+        return Ok(());
+    };
+
+    let first_y = i32::from(section_y) << 4;
+    for y in first_y..first_y + 16 {
+        for z in 0..16i32 {
+            for x in 0..16i32 {
+                // Keep the exact signed-short packing used by Nukkit-MOT.
+                let packed_position = (x | (z << 4) | ((y & 0xff) << 9)) as i16;
+                if let Some(full_block) = records.get(&packed_position) {
+                    let block_id = full_block & 0x00ff;
+                    let block_data = ((full_block >> 8) & 0x000f) as u8;
+                    let runtime_id = runtime_for_legacy(block_id, block_data);
+                    let storage_index =
+                        ((x as usize) << 8) | ((z as usize) << 4) | ((y as usize) & 0x0f);
+                    second_layer
+                        .set(storage_index, runtime_id)
+                        .map_err(|error| WorldStorageError::Palette(format!("{error:?}")))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Loads a complete persisted column in the same broad order as Nukkit-MOT's readChunk.
 ///
 /// Section bounds are inclusive section-Y coordinates from the active dimension.
@@ -272,6 +361,7 @@ where
     }
 
     let section_count = (i16::from(max_section_y) - i16::from(min_section_y) + 1) as usize;
+    let extra_blocks = load_block_extra_data(database, chunk_x, chunk_z, dimension_id)?;
     let mut subchunks = BTreeMap::new();
     for section_y in min_section_y..=max_section_y {
         if let Some((_, layers)) = load_subchunk_compatible(
@@ -285,6 +375,8 @@ where
         )? {
             // Nukkit-MOT associates the decoded section with the key's Y coordinate;
             // the Y byte in the version-9 envelope is not used by its chunk loader.
+            let mut layers = layers;
+            apply_block_extra_data(section_y, &mut layers, &extra_blocks, &mut runtime_for_legacy)?;
             subchunks.insert(section_y, layers);
         }
     }
@@ -369,6 +461,7 @@ where
         data_3d_key,
         block_entities_key,
         legacy_entities_key,
+        block_extra_data_key,
     ) = if dimension_id == 0 {
         (
             chunk_key(chunk_x, chunk_z, BedrockKeyType::Version).to_vec(),
@@ -378,6 +471,7 @@ where
             chunk_key(chunk_x, chunk_z, BedrockKeyType::Data3d).to_vec(),
             chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockEntities).to_vec(),
             chunk_key(chunk_x, chunk_z, BedrockKeyType::Entities).to_vec(),
+            chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockExtraData).to_vec(),
         )
     } else {
         (
@@ -401,6 +495,7 @@ where
             )
             .to_vec(),
             dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Entities).to_vec(),
+            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::BlockExtraData).to_vec(),
         )
     };
     let mut batch = WriteBatch::new();
