@@ -2,6 +2,7 @@
 
 mod auth;
 mod codec;
+mod login;
 mod compression;
 mod nethernet;
 mod network_settings;
