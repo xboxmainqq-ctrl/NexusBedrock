@@ -24,6 +24,8 @@ pub enum WorldStorageError {
     InvalidData2dLength(usize),
     InvalidData3dLength(usize),
     InvalidSectionRange { min: i8, max: i8 },
+    SectionOutsideDimension(i8),
+    InvalidBiomeSectionCount { expected: usize, actual: usize },
     Database(StorageError),
     SubChunk(SubChunkError),
     ChunkState(ChunkStateError),
@@ -43,6 +45,12 @@ impl std::fmt::Display for WorldStorageError {
             }
             Self::InvalidSectionRange { min, max } => {
                 write!(formatter, "invalid sub-chunk section range: {min}..={max}")
+            }
+            Self::SectionOutsideDimension(section_y) => {
+                write!(formatter, "sub-chunk section {section_y} is outside the dimension")
+            }
+            Self::InvalidBiomeSectionCount { expected, actual } => {
+                write!(formatter, "expected {expected} biome sections, got {actual}")
             }
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
             Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
@@ -296,6 +304,202 @@ where
     }))
 }
 
+const FINALIZATION_STATE_ENCODING_KEY: &[u8] = b"NukkitMOTFinalizationStateEncoding";
+const FINALIZATION_STATE_ENCODING_BEDROCK: &[u8] = &[1];
+
+/// Writes a decoded chunk-column snapshot in a single LevelDB batch.
+/// Missing sub-chunks in the dimension range are deleted to prevent stale sections reappearing.
+pub fn save_chunk_column_snapshot<F>(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    min_section_y: i8,
+    max_section_y: i8,
+    snapshot: &ChunkColumnSnapshot,
+    mut state_for_runtime: F,
+    sync: bool,
+) -> Result<(), WorldStorageError>
+where
+    F: FnMut(usize, u32) -> Option<NbtValue>,
+{
+    if min_section_y > max_section_y {
+        return Err(WorldStorageError::InvalidSectionRange {
+            min: min_section_y,
+            max: max_section_y,
+        });
+    }
+
+    let section_count = (i16::from(max_section_y) - i16::from(min_section_y) + 1) as usize;
+    if let Some(biomes_3d) = &snapshot.biomes_3d {
+        if biomes_3d.len() != section_count {
+            return Err(WorldStorageError::InvalidBiomeSectionCount {
+                expected: section_count,
+                actual: biomes_3d.len(),
+            });
+        }
+    }
+    if let Some(section_y) = snapshot
+        .subchunks
+        .keys()
+        .find(|section_y| **section_y < min_section_y || **section_y > max_section_y)
+    {
+        return Err(WorldStorageError::SectionOutsideDimension(*section_y));
+    }
+
+    let finalization = serialize_finalization_state(snapshot.header.state)?;
+    let (version_key, legacy_version_key, state_key, data_2d_key, data_3d_key, block_entities_key, legacy_entities_key) =
+        if dimension_id == 0 {
+            (
+                chunk_key(chunk_x, chunk_z, BedrockKeyType::Version).to_vec(),
+                chunk_key(chunk_x, chunk_z, BedrockKeyType::VersionOld).to_vec(),
+                chunk_key(chunk_x, chunk_z, BedrockKeyType::StateFinalization).to_vec(),
+                chunk_key(chunk_x, chunk_z, BedrockKeyType::Data2d).to_vec(),
+                chunk_key(chunk_x, chunk_z, BedrockKeyType::Data3d).to_vec(),
+                chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockEntities).to_vec(),
+                chunk_key(chunk_x, chunk_z, BedrockKeyType::Entities).to_vec(),
+            )
+        } else {
+            (
+                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Version).to_vec(),
+                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::VersionOld)
+                    .to_vec(),
+                dimension_chunk_key(
+                    chunk_x,
+                    chunk_z,
+                    dimension_id,
+                    BedrockKeyType::StateFinalization,
+                )
+                .to_vec(),
+                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data2d).to_vec(),
+                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Data3d).to_vec(),
+                dimension_chunk_key(
+                    chunk_x,
+                    chunk_z,
+                    dimension_id,
+                    BedrockKeyType::BlockEntities,
+                )
+                .to_vec(),
+                dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Entities)
+                    .to_vec(),
+            )
+        };
+
+    let mut batch = WriteBatch::new();
+    for section_y in min_section_y..=max_section_y {
+        let key = if dimension_id == 0 {
+            sub_chunk_key(chunk_x, chunk_z, section_y).to_vec()
+        } else {
+            dimension_sub_chunk_key(chunk_x, chunk_z, dimension_id, section_y).to_vec()
+        };
+        if let Some(layers) = snapshot.subchunks.get(&section_y) {
+            let value = encode_subchunk_v9(section_y, layers, |layer, runtime_id| {
+                state_for_runtime(layer, runtime_id)
+            })?;
+            batch.put(Bytes::from(key), Bytes::from(value));
+        } else {
+            batch.delete(Bytes::from(key));
+        }
+    }
+
+    if let Some(biomes_3d) = &snapshot.biomes_3d {
+        let mut value = Vec::new();
+        for height in &snapshot.height_map {
+            value.extend_from_slice(&height.to_le_bytes());
+        }
+        let mut previous: Option<&PalettedStorage> = None;
+        for storage in biomes_3d {
+            if previous.is_some_and(|last| last == storage) {
+                value.push(DATA_3D_COPY_LAST_MARKER);
+            } else {
+                value.extend_from_slice(&crate::palette::encode_runtime_storage(storage));
+            }
+            previous = Some(storage);
+        }
+        batch.put(Bytes::from(data_3d_key), Bytes::from(value));
+    } else {
+        let mut value = Vec::with_capacity(768);
+        for height in &snapshot.height_map {
+            value.extend_from_slice(&height.to_le_bytes());
+        }
+        if let Some(biomes_2d) = &snapshot.biomes_2d {
+            value.extend_from_slice(biomes_2d);
+        } else {
+            value.extend_from_slice(&[0; 256]);
+        }
+        batch.put(Bytes::from(data_2d_key), Bytes::from(value));
+    }
+
+    if snapshot.block_entities.is_empty() {
+        batch.delete(Bytes::from(block_entities_key));
+    } else {
+        let mut value = Vec::new();
+        for entity in &snapshot.block_entities {
+            let encoded = crate::nbt::encode_root("", entity)
+                .map_err(|error| WorldStorageError::Nbt(format!("{error:?}")))?;
+            value.extend_from_slice(&encoded);
+        }
+        batch.put(Bytes::from(block_entities_key), Bytes::from(value));
+    }
+
+    if let Some(records) = &snapshot.actor_records {
+        let digest_key = actor_digest_key(chunk_x, chunk_z, dimension_id);
+        let old_digest = database.get(&digest_key)?;
+        let mut retained = HashSet::with_capacity(records.len());
+        let mut digest = Vec::with_capacity(records.len() * 8);
+        for record in records {
+            if !retained.insert(record.storage_key) {
+                continue;
+            }
+            digest.extend_from_slice(&record.storage_key);
+            batch.put(
+                Bytes::from(actor_record_key(&record.storage_key)),
+                Bytes::copy_from_slice(&record.raw_nbt),
+            );
+        }
+        if digest.is_empty() {
+            batch.delete(Bytes::from(digest_key));
+        } else {
+            batch.put(Bytes::from(digest_key), Bytes::from(digest));
+        }
+        if let Some(old_digest) = old_digest {
+            for old_key in old_digest.chunks_exact(8) {
+                let storage_key: [u8; 8] = old_key.try_into().expect("eight-byte actor key");
+                if !retained.contains(&storage_key) {
+                    batch.delete(Bytes::from(actor_record_key(&storage_key)));
+                }
+            }
+        }
+        batch.delete(Bytes::from(legacy_entities_key));
+    } else if snapshot.legacy_entities.is_empty() {
+        batch.delete(Bytes::from(legacy_entities_key));
+    } else {
+        let mut value = Vec::new();
+        for entity in &snapshot.legacy_entities {
+            let encoded = crate::nbt::encode_root("", entity)
+                .map_err(|error| WorldStorageError::Nbt(format!("{error:?}")))?;
+            value.extend_from_slice(&encoded);
+        }
+        batch.put(Bytes::from(legacy_entities_key), Bytes::from(value));
+    }
+
+    batch.put(
+        Bytes::from(version_key),
+        Bytes::from_static(&[CURRENT_LEVEL_CHUNK_VERSION]),
+    );
+    batch.put(
+        Bytes::from(legacy_version_key),
+        Bytes::from_static(&[CURRENT_LEVEL_LEGACY_CHUNK_VERSION]),
+    );
+    batch.put(Bytes::from(state_key), Bytes::copy_from_slice(&finalization));
+    batch.put(
+        Bytes::from_static(FINALIZATION_STATE_ENCODING_KEY),
+        Bytes::from_static(FINALIZATION_STATE_ENCODING_BEDROCK),
+    );
+
+    database.write_batch(batch, sync)?;
+    Ok(())
+}
 /// Persists Nukkit-MOT's legacy 2D height map and biome column (256 LE u16 heights + 256 biome bytes).
 pub fn save_chunk_data2d(
     database: &BedrockDatabase,
