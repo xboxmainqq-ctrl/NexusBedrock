@@ -238,8 +238,9 @@ where
     let payload = &bytes[1..];
     match version {
         1 => {
-            let (storage, consumed) = decode_disk_storage(payload, |state| runtime_for_state(0, state))
-                .map_err(SubChunkError::PaletteDecode)?;
+            let (storage, consumed) =
+                decode_disk_storage(payload, |state| runtime_for_state(0, state))
+                    .map_err(SubChunkError::PaletteDecode)?;
             if consumed != payload.len() {
                 return Err(SubChunkError::TrailingBytes);
             }
@@ -254,8 +255,16 @@ where
             let mut storage = PalettedStorage::new(0);
             for index in 0..4096 {
                 let packed = block_data[index >> 1];
-                let metadata = if index & 1 == 0 { packed & 0x0f } else { packed >> 4 };
-                storage.set(index, runtime_for_legacy(u16::from(block_ids[index]), metadata))
+                let metadata = if index & 1 == 0 {
+                    packed & 0x0f
+                } else {
+                    packed >> 4
+                };
+                storage
+                    .set(
+                        index,
+                        runtime_for_legacy(u16::from(block_ids[index]), metadata),
+                    )
                     .map_err(|_| SubChunkError::InvalidLayerCount)?;
             }
             // Nukkit-MOT skips one optional 4096-byte legacy light payload.
@@ -275,15 +284,22 @@ where
             if layer_count == 0 || layer_count > MAX_SUBCHUNK_LAYERS {
                 return Err(SubChunkError::InvalidLayerCount);
             }
-            let section_y = if has_section_y { payload[1] as i8 } else { fallback_section_y };
+            let section_y = if has_section_y {
+                payload[1] as i8
+            } else {
+                fallback_section_y
+            };
             let mut offset = header_len;
             let mut layers = Vec::with_capacity(layer_count.max(2));
             for layer_index in 0..layer_count {
                 let (storage, consumed) = decode_disk_storage(
                     payload.get(offset..).ok_or(SubChunkError::Truncated)?,
                     |state| runtime_for_state(layer_index, state),
-                ).map_err(SubChunkError::PaletteDecode)?;
-                offset = offset.checked_add(consumed).ok_or(SubChunkError::Truncated)?;
+                )
+                .map_err(SubChunkError::PaletteDecode)?;
+                offset = offset
+                    .checked_add(consumed)
+                    .ok_or(SubChunkError::Truncated)?;
                 layers.push(storage);
             }
             if offset != payload.len() {
