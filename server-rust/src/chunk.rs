@@ -144,14 +144,31 @@ mod tests {
             layer: 1,
         };
         assert!(chunk.replace_blocks([
-            (first, BlockState { runtime_id: 7, data: 0 }),
+            (
+                first,
+                BlockState {
+                    runtime_id: 7,
+                    data: 0,
+                },
+            ),
             (second, BlockState::default()),
         ]));
         assert_eq!(chunk.get_block(first).runtime_id, 7);
         assert_eq!(chunk.non_air_block_count(), 1);
 
-        let invalid = LocalBlockPos { x: 16, y: 64, z: 0, layer: 0 };
-        assert!(!chunk.replace_blocks([(invalid, BlockState { runtime_id: 2, data: 0 })]));
+        let invalid = LocalBlockPos {
+            x: 16,
+            y: 64,
+            z: 0,
+            layer: 0,
+        };
+        assert!(!chunk.replace_blocks([(
+            invalid,
+            BlockState {
+                runtime_id: 2,
+                data: 0,
+            },
+        )]));
         assert_eq!(chunk.get_block(first).runtime_id, 7);
     }
 
