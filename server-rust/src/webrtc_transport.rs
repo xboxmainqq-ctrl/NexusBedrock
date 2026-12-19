@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use bytes::BytesMut;
 use tokio::sync::{mpsc, Notify};
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::peer_connection::{
@@ -14,14 +15,17 @@ use webrtc::peer_connection::{
 };
 
 use crate::auth::verify_client_identity;
-use crate::codec::decode_packet_batch;
-use crate::compression::decode_batch;
+use crate::codec::{decode_packet_batch, encode_packet_batch};
+use crate::compression::{decode_batch, encode_batch_with_algorithm, BatchCompressionAlgorithm};
 use crate::nethernet::{decode_unreliable, ReliableReassembler};
+use crate::network_settings::{NetworkSettings, NetworkSettingsRequest};
+use crate::login::decode_login_packet;
 use crate::sdp::{inspect_sdp, parse_client_identity};
 use crate::server_identity::ServerIdentity;
 
 const RELIABLE_CHANNEL: &str = "ReliableDataChannel";
 const UNRELIABLE_CHANNEL: &str = "UnreliableDataChannel";
+const TARGET_PROTOCOL_VERSION: i32 = 2225;
 
 #[derive(Clone)]
 struct NexoraPeerEvents {
@@ -69,6 +73,7 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
 
             println!("NetherNet: {label} accepted; waiting for channel events");
             let mut reliable = ReliableReassembler::default();
+            let mut network_settings_sent = false;
 
             while let Some(event) = channel.poll().await {
                 match event {
@@ -100,6 +105,84 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
                                             "NetherNet: decoded {} Bedrock packets from {label}; first IDs: {ids:?}",
                                             packets.len()
                                         );
+
+                                        if is_reliable {
+                                            for packet in packets {
+                                                if packet.id == crate::network_settings::REQUEST_NETWORK_SETTINGS_PACKET_ID {
+                                                    if network_settings_sent {
+                                                        eprintln!("NetherNet: duplicate RequestNetworkSettings packet");
+                                                        let _ = channel.close().await;
+                                                        return;
+                                                    }
+                                                    let request = match NetworkSettingsRequest::decode(&packet) {
+                                                        Ok(request) => request,
+                                                        Err(error) => {
+                                                            eprintln!("NetherNet: invalid RequestNetworkSettings packet: {error}");
+                                                            let _ = channel.close().await;
+                                                            return;
+                                                        }
+                                                    };
+                                                    if !request.is_compatible_with(TARGET_PROTOCOL_VERSION) {
+                                                        eprintln!(
+                                                            "NetherNet: client protocol {} does not match server protocol {}",
+                                                            request.client_protocol_version,
+                                                            TARGET_PROTOCOL_VERSION
+                                                        );
+                                                        let _ = channel.close().await;
+                                                        return;
+                                                    }
+
+                                                    let settings_batch = match encode_packet_batch(&[NetworkSettings::default().to_packet()]) {
+                                                        Ok(batch) => batch,
+                                                        Err(error) => {
+                                                            eprintln!("NetherNet: cannot encode NetworkSettings packet: {error}");
+                                                            let _ = channel.close().await;
+                                                            return;
+                                                        }
+                                                    };
+                                                    let response = match encode_batch_with_algorithm(
+                                                        &settings_batch,
+                                                        0,
+                                                        BatchCompressionAlgorithm::None,
+                                                    ) {
+                                                        Ok(response) => response,
+                                                        Err(error) => {
+                                                            eprintln!("NetherNet: cannot frame NetworkSettings response: {error}");
+                                                            let _ = channel.close().await;
+                                                            return;
+                                                        }
+                                                    };
+                                                    if let Err(error) = channel.send(BytesMut::from(response.as_slice())).await {
+                                                        eprintln!("NetherNet: cannot send NetworkSettings response: {error}");
+                                                        let _ = channel.close().await;
+                                                        return;
+                                                    }
+                                                    network_settings_sent = true;
+                                                    println!("NetherNet: sent NetworkSettings (protocol {TARGET_PROTOCOL_VERSION})");
+                                                } else if packet.id == crate::login::LOGIN_PACKET_ID {
+                                                    if !network_settings_sent {
+                                                        eprintln!("NetherNet: Login arrived before RequestNetworkSettings negotiation");
+                                                        let _ = channel.close().await;
+                                                        return;
+                                                    }
+                                                    match decode_login_packet(&packet) {
+                                                        Ok(login) if login.client_protocol_version == TARGET_PROTOCOL_VERSION => {
+                                                            println!("NetherNet: bounded Login envelope received; identity authentication is not yet implemented");
+                                                        }
+                                                        Ok(login) => {
+                                                            eprintln!("NetherNet: Login protocol {} does not match server protocol {}", login.client_protocol_version, TARGET_PROTOCOL_VERSION);
+                                                            let _ = channel.close().await;
+                                                            return;
+                                                        }
+                                                        Err(error) => {
+                                                            eprintln!("NetherNet: invalid Login packet: {error}");
+                                                            let _ = channel.close().await;
+                                                            return;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                     Err(error) => {
                                         eprintln!(
