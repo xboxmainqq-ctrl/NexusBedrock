@@ -107,10 +107,12 @@ are still not implemented.
   not configured.
 - `src/bedrock_database.rs`: native LevelDB world database open/read/write,
   atomic batches, deletion, and flush operations.
+- `src/level_dat.rs`: Nukkit-MOT-compatible level.dat header and little-endian
+  NBT metadata codec, preserving unknown world fields.
 - `src/subchunk.rs`: version-9 Bedrock sub-chunk envelope and persistent
-  palette layer encoding.
-- `src/world_storage.rs`: persists encoded sub-chunks using Bedrock dimension
-  keys; loading currently validates the envelope, not yet the full palette.
+  palette layer encoding and decoding.
+- `src/world_storage.rs`: persists and decodes sub-chunks using Bedrock dimension
+  keys and caller-provided block-state registry mappings.
 - `src/server.rs`: target version/protocol constants and process startup.
 - `docs/NETHERNET.md`: transport flow, identity requirements, and remaining
   implementation gates.
