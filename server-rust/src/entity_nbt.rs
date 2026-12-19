@@ -198,12 +198,13 @@ where
 }
 
 fn normalize_painting(fields: &mut Vec<(String, NbtValue)>) {
-    if is_entity(fields, "83", &["Painting"])
-        && get(fields, "Motive").is_none()
-        && matches!(get(fields, "Motif"), Some(NbtValue::String(_)))
-    {
-        if let Some(NbtValue::String(motif)) = get(fields, "Motif") {
-            set(fields, "Motive", NbtValue::String(motif.clone()));
+    if is_entity(fields, "83", &["Painting"]) && get(fields, "Motive").is_none() {
+        let motif = match get(fields, "Motif") {
+            Some(NbtValue::String(motif)) => Some(motif.clone()),
+            _ => None,
+        };
+        if let Some(motif) = motif {
+            set(fields, "Motive", NbtValue::String(motif));
         }
     }
 }
