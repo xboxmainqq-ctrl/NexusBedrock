@@ -5,6 +5,9 @@ edition = "2021"
 description = "Independent Minecraft Bedrock server implementation in Rust"
 license = "MIT"
 
+[dev-dependencies]
+rand = "0.8"
+
 [dependencies]
 async-trait = "0.1"
 base64 = "0.22"
