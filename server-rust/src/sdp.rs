@@ -153,7 +153,10 @@ pub fn parse_detached_fingerprints_jws(value: &str) -> Result<DetachedJws, SdpEr
     if signature.len() != 96 {
         return Err(SdpError::InvalidDetachedJws);
     }
-    Ok(DetachedJws { algorithm: algorithm.to_owned(), signature })
+    Ok(DetachedJws {
+        algorithm: algorithm.to_owned(),
+        signature,
+    })
 }
 
 /// Build the canonical JSON payload required by NetherNet's detached JWS.
