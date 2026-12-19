@@ -351,7 +351,7 @@ mod tests {
             read_request(&mut stream).await
         });
         let mut client = TcpStream::connect(address).await.unwrap();
-        client.write_all(b"POST /v1/join/id HTTP/1.1\\r\\nContent-Length: nope\\r\\n\\r\\n").await.unwrap();
+        client.write_all(b"POST /v1/join/id HTTP/1.1\r\nContent-Length: nope\r\n\r\n").await.unwrap();
         assert!(server.await.unwrap().is_err());
     }
 
@@ -364,22 +364,10 @@ mod tests {
             read_request(&mut stream).await.unwrap()
         });
         let mut client = TcpStream::connect(address).await.unwrap();
-        client.write_all(b"POST /v1/join/id HTTP/1.1\\r\\nContent-Type: application/sdp\\r\\nContent-Length: 4\\r\\n\\r\\noffer").await.unwrap();
+        client.write_all(b"POST /v1/join/id HTTP/1.1\r\nContent-Type: application/sdp\r\nContent-Length: 4\r\n\r\noffer").await.unwrap();
         let request = server.await.unwrap();
         assert_eq!(request.body, b"offer");
         assert_eq!(request.target, "/v1/join/id");
     }
 
-    #[test]
-    fn signaling_configuration_requires_all_trust_inputs() {
-        let names = [
-            "NEXORA_SIGNALING_ADDR",
-            "NEXORA_AUTH_JWKS_FILE",
-            "NEXORA_AUTH_ISSUER",
-            "NEXORA_AUTH_AUDIENCE",
-            "NEXORA_IDENTITY_KEY_FILE",
-            "NEXORA_IDENTITY_DOMAIN",
-        ];
-        assert_eq!(names.len(), 6);
-    }
 }
