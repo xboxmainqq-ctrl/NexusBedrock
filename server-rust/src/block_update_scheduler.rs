@@ -73,6 +73,12 @@ impl BlockUpdateScheduler {
         removed
     }
 
+    /// Requeues work whose block position is not currently loaded. Nukkit-MOT
+    /// retries it with delay zero, which resolves to the next world tick.
+    pub fn reschedule_unloaded(&mut self, entry: PendingBlockTick) -> bool {
+        self.schedule(self.last_tick, entry)
+    }
+
     pub fn pending_count(&self) -> usize {
         self.buckets.values().map(Vec::len).sum()
     }
@@ -232,6 +238,18 @@ mod tests {
         assert!(queue.cancel(&entry));
         assert!(!queue.cancel(&entry));
         assert_eq!(queue.pending_count(), 0);
+    }
+
+    #[test]
+    fn unloaded_due_entry_can_be_requeued_for_next_tick() {
+        let mut queue = BlockUpdateScheduler::new(0);
+        let entry = tick(4, 0, 0);
+        queue.schedule(1, entry.clone());
+        let due = queue.drain_due(1);
+        assert_eq!(due, vec![entry.clone()]);
+        assert!(queue.reschedule_unloaded(entry));
+        assert!(queue.drain_due(1).is_empty());
+        assert_eq!(queue.drain_due(2).len(), 1);
     }
 
     #[test]
