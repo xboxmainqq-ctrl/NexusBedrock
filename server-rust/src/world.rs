@@ -636,14 +636,16 @@ mod tests {
                 -4,
                 19,
                 |_, state| match state {
-                    crate::nbt::NbtValue::Compound(fields) => fields.iter().find_map(|(name, value)| {
-                        if name == "runtime" {
-                            if let crate::nbt::NbtValue::Int(runtime_id) = value {
-                                return u32::try_from(*runtime_id).ok();
+                    crate::nbt::NbtValue::Compound(fields) => {
+                        fields.iter().find_map(|(name, value)| {
+                            if name == "runtime" {
+                                if let crate::nbt::NbtValue::Int(runtime_id) = value {
+                                    return u32::try_from(*runtime_id).ok();
+                                }
                             }
-                        }
-                        None
-                    }),
+                            None
+                        })
+                    }
                     _ => None,
                 },
                 |_, _| 0,
