@@ -5,6 +5,7 @@ mod bedrock_database;
 mod chunk;
 mod codec;
 mod compression;
+mod level_dat;
 mod leveldb;
 mod login;
 mod login_auth;
