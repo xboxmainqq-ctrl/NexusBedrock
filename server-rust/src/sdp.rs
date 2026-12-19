@@ -7,6 +7,8 @@ use std::fmt;
 
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE_NO_PAD};
 use base64::Engine;
+use p384::ecdsa::{signature::Verifier, Signature, VerifyingKey};
+use p384::pkcs8::DecodePublicKey;
 use serde::Deserialize;
 
 pub const MAX_SDP_BYTES: usize = 256 * 1024;
@@ -42,6 +44,8 @@ pub enum SdpError {
     InvalidAssertionJson,
     InvalidDetachedJws,
     UnsupportedJwsAlgorithm,
+    InvalidPublicKey,
+    InvalidSignature,
 }
 
 impl fmt::Display for SdpError {
@@ -165,6 +169,32 @@ pub fn parse_detached_fingerprints_jws(value: &str) -> Result<DetachedJws, SdpEr
     })
 }
 
+/// Verify the detached ES384 fingerprint assertion against a trusted P-384
+/// SubjectPublicKeyInfo DER key. The caller must authenticate the JWT and its
+/// cpk claim before passing the key to this function.
+pub fn verify_detached_fingerprints_jws(
+    value: &str,
+    fingerprints: &[Fingerprint],
+    cpk_der: &[u8],
+) -> Result<(), SdpError> {
+    let detached = parse_detached_fingerprints_jws(value)?;
+    let public_key =
+        p384::PublicKey::from_public_key_der(cpk_der).map_err(|_| SdpError::InvalidPublicKey)?;
+    let verifying_key = VerifyingKey::from(&public_key);
+    let signature =
+        Signature::from_slice(&detached.signature).map_err(|_| SdpError::InvalidDetachedJws)?;
+    let payload = canonical_fingerprint_payload(fingerprints)?;
+    let encoded_payload = URL_SAFE_NO_PAD.encode(payload.as_bytes());
+    let header_part = value
+        .split('.')
+        .next()
+        .ok_or(SdpError::InvalidDetachedJws)?;
+    let signing_input = format!("{header_part}.{encoded_payload}");
+    verifying_key
+        .verify(signing_input.as_bytes(), &signature)
+        .map_err(|_| SdpError::InvalidSignature)
+}
+
 fn is_sha256_digest(value: &str) -> bool {
     let octets: Vec<&str> = value.split(':').collect();
     octets.len() == 32
@@ -270,6 +300,8 @@ pub fn inspect_sdp(input: &[u8]) -> Result<ParsedSdp, SdpError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use p384::ecdsa::{signature::Signer, SigningKey};
+    use p384::pkcs8::EncodePublicKey;
 
     const DIGEST: &str = "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F";
     const OFFER: &str = concat!(
@@ -339,6 +371,39 @@ mod tests {
         assert_eq!(
             parse_detached_fingerprints_jws(&format!("{header}..{signature}")),
             Err(SdpError::InvalidDetachedJws)
+        );
+    }
+
+    #[test]
+    fn verifies_detached_fingerprint_signature_with_trusted_p384_key() {
+        let signing_key = SigningKey::from_slice(&[1u8; 48]).unwrap();
+        let public_key_der = signing_key.verifying_key().to_public_key_der().unwrap();
+        let fingerprints = vec![Fingerprint {
+            algorithm: "sha-256".to_owned(),
+            digest: DIGEST.to_owned(),
+        }];
+        let payload = canonical_fingerprint_payload(&fingerprints).unwrap();
+        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"ES384"}"#);
+        let encoded_payload = URL_SAFE_NO_PAD.encode(payload.as_bytes());
+        let signing_input = format!("{header}.{encoded_payload}");
+        let signature: Signature = signing_key.sign(signing_input.as_bytes());
+        let compact = format!(
+            "{header}..{}",
+            URL_SAFE_NO_PAD.encode(signature.to_bytes())
+        );
+
+        assert_eq!(
+            verify_detached_fingerprints_jws(&compact, &fingerprints, public_key_der.as_bytes()),
+            Ok(())
+        );
+
+        let changed = vec![Fingerprint {
+            algorithm: "sha-256".to_owned(),
+            digest: "FF:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F".to_owned(),
+        }];
+        assert_eq!(
+            verify_detached_fingerprints_jws(&compact, &changed, public_key_der.as_bytes()),
+            Err(SdpError::InvalidSignature)
         );
     }
 
