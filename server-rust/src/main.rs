@@ -8,7 +8,7 @@ mod network_settings;
 mod sdp;
 mod server;
 mod server_identity;
-mod sessions;
+mod sessions;\nmod signaling;
 mod status;
 mod webrtc_transport;
 
