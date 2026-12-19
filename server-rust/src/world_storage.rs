@@ -1990,8 +1990,10 @@ mod tests {
             .put(&chunk_key(-1, 2, BedrockKeyType::Version), &[2], true)
             .unwrap();
 
-        assert!(load_chunk_column_snapshot(&database, -1, 2, 0, -4, 19, |_, _| Some(0), |_, _| 0,)
-            .unwrap()
-            .is_some());
+        assert!(
+            load_chunk_column_snapshot(&database, -1, 2, 0, -4, 19, |_, _| Some(0), |_, _| 0,)
+                .unwrap()
+                .is_some()
+        );
     }
 }
