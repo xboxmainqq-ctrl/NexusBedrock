@@ -207,7 +207,13 @@ mod tests {
                     ("x".into(), NbtValue::Int(1)),
                     ("y".into(), NbtValue::Int(2)),
                     ("z".into(), NbtValue::Int(3)),
-                    ("blockState".into(), NbtValue::Compound(Vec::new())),
+                    (
+                        "blockState".into(),
+                        NbtValue::Compound(vec![(
+                            "name".into(),
+                            NbtValue::String("minecraft:fire".into()),
+                        )]),
+                    ),
                     ("time".into(), NbtValue::Long(135)),
                 ])]),
             ),
