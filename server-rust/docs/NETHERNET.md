@@ -67,29 +67,35 @@ framing; it does not create WebRTC peers or open SCTP channels.
 
 ## NexoraRust implementation gates
 
-The diagnostic HTTP service in `src/status.rs` is intentionally separate
-from NetherNet. It does not expose `/v1/join`, because a successful response
-to that endpoint tells the Bedrock client that NetherNet is supported.
+The diagnostic HTTP service in `src/status.rs` is separate from the
+NetherNet signaling listener in `src/signaling.rs`. The signaling listener
+starts only when all required authentication and operator-identity environment
+variables are configured. Partial configuration is a startup error.
 
-The current WebRTC layer now builds a max-bundle peer, accepts the two
-client-created data channels, validates the client GameServerToken and
-detached fingerprint signature when given trusted JWKS, and can generate a
-complete ICE-gathered answer with a signed operator identity. The authenticated
-answer helper is not yet connected to an HTTP listener or a persistent session
-manager.
+The signaling listener now implements bounded `GET /v1/join` metadata and
+`POST /v1/join/{networkId}` SDP exchange. It loads trusted JWKS and the
+persistent operator key from explicit local paths, verifies client identity,
+creates a max-bundle WebRTC peer, returns a complete ICE-gathered answer with
+a signed server identity, and retains the peer in a bounded session registry.
+Failed and closed peer connections request session cleanup. HTTP requests,
+SDP bodies, concurrent connections, and active sessions are bounded.
 
-Remaining gates before enabling `GET /v1/join`:
+This is still only the transport/signaling layer. It does not yet implement
+the Bedrock Login handshake, packet dispatch, encryption/session state,
+resource-pack flow, world data, or gameplay. A successful signaling response
+must not be interpreted as proof that a Bedrock client can join and play.
 
-- Implement bounded HTTP GET/POST handling for the documented signaling paths.
-- Load trusted Minecraft auth JWKS and operator key from explicit operator
-  configuration; do not follow URLs supplied by a client token.
-- Retain each negotiated PeerConnection after returning the answer and enforce
-  session/player limits and cleanup.
-- Add captured, non-secret signaling fixtures and end-to-end tests.
-- Confirm that the server's UDP candidates are reachable from external clients;
-  local host candidates alone may fail behind NAT.
+Remaining gates before claiming client compatibility:
 
-Only after these gates pass should `GET /v1/join` return a success status.
+- Add captured, non-secret signaling fixtures and end-to-end interoperability
+  tests against an actual Bedrock client.
+- Configure and validate reachable ICE candidates. The current implementation
+  binds ephemeral host UDP candidates only; clients outside the host network
+  may fail behind NAT. STUN/TURN support is not configured yet.
+- Implement the Bedrock Login handshake, negotiated network settings, packet
+  dispatch, and subsequent gameplay protocol.
+- Verify that the deployment exposes HTTPS signaling and the required UDP
+  connectivity; do not expose the plaintext listener directly to the internet.
 
 ## SDP inspection module
 
