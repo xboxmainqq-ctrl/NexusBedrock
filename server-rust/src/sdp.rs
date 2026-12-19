@@ -356,8 +356,14 @@ mod tests {
 
     #[test]
     fn rejects_short_sha256_digest() {
-        let fingerprints = vec![Fingerprint { algorithm: "sha-256".into(), digest: "AA:BB:01".into() }];
-        assert_eq!(canonical_fingerprint_payload(&fingerprints), Err(SdpError::InvalidFingerprint));
+        let fingerprints = vec![Fingerprint {
+            algorithm: "sha-256".into(),
+            digest: "AA:BB:01".into(),
+        }];
+        assert_eq!(
+            canonical_fingerprint_payload(&fingerprints),
+            Err(SdpError::InvalidFingerprint)
+        );
     }
 
     #[test]
