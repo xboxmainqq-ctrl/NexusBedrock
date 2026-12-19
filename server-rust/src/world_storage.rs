@@ -974,7 +974,9 @@ mod tests {
         let primary = chunk_key(-7, 2, BedrockKeyType::Version);
         let legacy = chunk_key(-7, 2, BedrockKeyType::VersionOld);
         database.put(&primary, &[1, 2], true).unwrap();
-        database.put(&legacy, &[CURRENT_LEVEL_CHUNK_VERSION], true).unwrap();
+        database
+            .put(&legacy, &[CURRENT_LEVEL_CHUNK_VERSION], true)
+            .unwrap();
         database
             .put(
                 &chunk_key(-7, 2, BedrockKeyType::StateFinalization),
@@ -1005,5 +1007,4 @@ mod tests {
             Some(raw)
         );
     }
-
 }
