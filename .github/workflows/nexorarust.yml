@@ -1,0 +1,29 @@
+name: NexoraRust CI
+
+on:
+  push:
+    paths:
+      - "server-rust/**"
+      - ".github/workflows/nexorarust.yml"
+  pull_request:
+    paths:
+      - "server-rust/**"
+      - ".github/workflows/nexorarust.yml"
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: Check and test Rust server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server-rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Compile
+        run: cargo check --all-targets
+      - name: Test
+        run: cargo test --all-targets
