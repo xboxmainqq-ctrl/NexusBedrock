@@ -1,0 +1,8 @@
+[package]
+name = "nexora-rust"
+version = "0.1.0"
+edition = "2021"
+description = "Independent Minecraft Bedrock server implementation in Rust"
+license = "MIT"
+
+[dependencies]
