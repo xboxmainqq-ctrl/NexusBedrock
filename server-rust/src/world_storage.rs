@@ -255,8 +255,13 @@ fn load_block_extra_data(
     let key = if dimension_id == 0 {
         chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockExtraData).to_vec()
     } else {
-        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::BlockExtraData)
-            .to_vec()
+        dimension_chunk_key(
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            BedrockKeyType::BlockExtraData,
+        )
+        .to_vec()
     };
     let Some(value) = database.get(&key)? else {
         return Ok(BTreeMap::new());
@@ -281,8 +286,7 @@ fn load_block_extra_data(
     let mut records = BTreeMap::new();
     for index in 0..record_count {
         let offset = 4 + index * 6;
-        let position =
-            i32::from_le_bytes(value[offset..offset + 4].try_into().unwrap()) as i16;
+        let position = i32::from_le_bytes(value[offset..offset + 4].try_into().unwrap()) as i16;
         let full_block = u16::from_le_bytes([value[offset + 4], value[offset + 5]]);
         records.insert(position, full_block);
     }
@@ -376,7 +380,12 @@ where
             // Nukkit-MOT associates the decoded section with the key's Y coordinate;
             // the Y byte in the version-9 envelope is not used by its chunk loader.
             let mut layers = layers;
-            apply_block_extra_data(section_y, &mut layers, &extra_blocks, &mut runtime_for_legacy)?;
+            apply_block_extra_data(
+                section_y,
+                &mut layers,
+                &extra_blocks,
+                &mut runtime_for_legacy,
+            )?;
             subchunks.insert(section_y, layers);
         }
     }
@@ -495,7 +504,13 @@ where
             )
             .to_vec(),
             dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Entities).to_vec(),
-            dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::BlockExtraData).to_vec(),
+            dimension_chunk_key(
+                chunk_x,
+                chunk_z,
+                dimension_id,
+                BedrockKeyType::BlockExtraData,
+            )
+            .to_vec(),
         )
     };
     let mut batch = WriteBatch::new();
@@ -1150,7 +1165,6 @@ mod tests {
     }
 
     #[test]
-        #[test]
     fn chunk_column_loader_applies_legacy_block_extra_data_to_second_layer() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
@@ -1184,11 +1198,17 @@ mod tests {
         .unwrap()
         .unwrap();
 
-        assert_eq!(column.subchunks[&0][0].get(2 * 256 + 3 * 16 + 4).unwrap(), 0);
-        assert_eq!(column.subchunks[&0][1].get(2 * 256 + 3 * 16 + 4).unwrap(), 83);
+        assert_eq!(
+            column.subchunks[&0][0].get(2 * 256 + 3 * 16 + 4).unwrap(),
+            0
+        );
+        assert_eq!(
+            column.subchunks[&0][1].get(2 * 256 + 3 * 16 + 4).unwrap(),
+            83
+        );
     }
 
-fn saves_and_loads_nukkit_chunk_metadata_atomically() {
+    fn saves_and_loads_nukkit_chunk_metadata_atomically() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
         save_chunk_metadata(&database, -3, 8, 0, ChunkState::Populated, true)
