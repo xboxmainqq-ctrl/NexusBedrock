@@ -612,24 +612,43 @@ mod tests {
     #[test]
     fn prepare_for_save_uses_uuid_low_bits_then_high_bits() {
         let mut low = NbtValue::Compound(Vec::new());
-        assert_eq!(prepare_entity_for_save(&mut low, None, 7, Some((12, 34))), Some(34));
-        let NbtValue::Compound(low_fields) = low else { panic!("compound expected"); };
+        assert_eq!(
+            prepare_entity_for_save(&mut low, None, 7, Some((12, 34))),
+            Some(34)
+        );
+        let NbtValue::Compound(low_fields) = low else {
+            panic!("compound expected");
+        };
         assert_eq!(get(&low_fields, "UniqueID"), Some(&NbtValue::Long(34)));
 
         let mut high = NbtValue::Compound(Vec::new());
-        assert_eq!(prepare_entity_for_save(&mut high, None, 7, Some((56, 0))), Some(56));
-        let NbtValue::Compound(high_fields) = high else { panic!("compound expected"); };
+        assert_eq!(
+            prepare_entity_for_save(&mut high, None, 7, Some((56, 0))),
+            Some(56)
+        );
+        let NbtValue::Compound(high_fields) = high else {
+            panic!("compound expected");
+        };
         assert_eq!(get(&high_fields, "UniqueID"), Some(&NbtValue::Long(56)));
     }
 
     #[test]
     fn prepare_for_save_uses_nukkit_uuid_fallback_and_runtime_id() {
         let mut zero_uuid = NbtValue::Compound(Vec::new());
-        assert_eq!(prepare_entity_for_save(&mut zero_uuid, None, 77, Some((0, 0))), Some(1));
+        assert_eq!(
+            prepare_entity_for_save(&mut zero_uuid, None, 77, Some((0, 0))),
+            Some(1)
+        );
         let mut runtime = NbtValue::Compound(Vec::new());
-        assert_eq!(prepare_entity_for_save(&mut runtime, None, 77, None), Some(77));
+        assert_eq!(
+            prepare_entity_for_save(&mut runtime, None, 77, None),
+            Some(77)
+        );
         let mut one = NbtValue::Compound(Vec::new());
-        assert_eq!(prepare_entity_for_save(&mut one, None, 0, None), Some(1));
+        assert_eq!(
+            prepare_entity_for_save(&mut one, None, 0, None),
+            Some(1)
+        );
     }
 
     #[test]
