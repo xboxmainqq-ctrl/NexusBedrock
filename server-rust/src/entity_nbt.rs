@@ -130,8 +130,9 @@ where
         return EntityNbtLoadStatus::Invalid;
     };
     let identifier = identifier.clone();
-    let nukkit_id = identifier_to_nukkit_id(&identifier)
-        .or_else(|| can_create_entity(&identifier).then(|| identifier.clone()));
+    let nukkit_id = identifier_to_nukkit_id(&identifier).or_else(|| {
+        can_create_entity(&identifier).then(|| identifier.clone())
+    });
     let Some(nukkit_id) = nukkit_id else {
         return EntityNbtLoadStatus::PreserveOnly;
     };
