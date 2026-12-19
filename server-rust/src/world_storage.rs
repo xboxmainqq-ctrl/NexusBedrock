@@ -383,7 +383,6 @@ pub fn save_block_entities(
     Ok(())
 }
 
-
 /// Loads legacy Nukkit entity NBT records from the ENTITIES chunk key.
 /// Current actor-digest storage is a separate format and is not decoded here yet.
 pub fn load_legacy_entities(
@@ -406,7 +405,9 @@ pub fn load_legacy_entities(
         let (_, entity, consumed) = crate::nbt::decode_root_prefix(&value[offset..])
             .map_err(|error| WorldStorageError::Nbt(format!("{error:?}")))?;
         if consumed == 0 {
-            return Err(WorldStorageError::Nbt("zero-length entity NBT record".into()));
+            return Err(WorldStorageError::Nbt(
+                "zero-length entity NBT record".into(),
+            ));
         }
         entities.push(entity);
         offset += consumed;
@@ -688,14 +689,16 @@ mod tests {
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
         let entities = vec![NbtValue::Compound(vec![
             ("id".into(), NbtValue::String("minecraft:pig".into())),
-            ("Pos".into(), NbtValue::List(vec![
-                NbtValue::Double(1.0),
-                NbtValue::Double(64.0),
-                NbtValue::Double(-2.0),
-            ])),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Double(1.0),
+                    NbtValue::Double(64.0),
+                    NbtValue::Double(-2.0),
+                ]),
+            ),
         ])];
-        save_legacy_entities(&database, -2, 4, 0, &entities, true)
-            .expect("save legacy entities");
+        save_legacy_entities(&database, -2, 4, 0, &entities, true).expect("save legacy entities");
         assert_eq!(load_legacy_entities(&database, -2, 4, 0).unwrap(), entities);
     }
 
