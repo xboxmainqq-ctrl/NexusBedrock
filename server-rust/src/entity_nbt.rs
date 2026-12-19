@@ -86,8 +86,10 @@ pub fn prepare_entity_for_save(
         Some((most_significant, least_significant)) => {
             if least_significant != 0 {
                 least_significant
-            } else {
+            } else if most_significant != 0 {
                 most_significant
+            } else {
+                1
             }
         }
         None => entity_id,
@@ -621,26 +623,25 @@ mod tests {
 
         let mut high = NbtValue::Compound(Vec::new());
         assert_eq!(
-            prepare_entity_for_save(&mut high, None, 7, Some((12, 0))),
-            Some(12)
+            prepare_entity_for_save(&mut high, None, 7, Som    fn prepare_for_save_uses_nukkit_uuid_fallback_and_runtime_id() {
+        let mut zero_uuid = NbtValue::Compound(Vec::new());
+        assert_eq!(
+            prepare_entity_for_save(&mut zero_uuid, None, 77, Some((0, 0))),
+            Some(1)
         );
-    }
 
-    #[test]
-    fn prepare_for_save_falls_back_to_runtime_id_then_one() {
         let mut runtime = NbtValue::Compound(Vec::new());
         assert_eq!(
-            prepare_entity_for_save(&mut runtime, None, 77, Some((0, 0))),
+            prepare_entity_for_save(&mut runtime, None, 77, None),
             Some(77)
         );
 
         let mut one = NbtValue::Compound(Vec::new());
         assert_eq!(
-            prepare_entity_for_save(&mut one, None, 0, Some((0, 0))),
+            prepare_entity_for_save(&mut one, None, 0, None),
             Some(1)
         );
     }
-
     #[test]
     fn normalizes_identifier_vectors_and_base_defaults() {
         let mut entity = NbtValue::Compound(vec![
