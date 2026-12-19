@@ -1,6 +1,7 @@
 //! Connects the Bedrock sub-chunk codec to native LevelDB keys and values.
 
 use crate::bedrock_database::{BedrockDatabase, StorageError};
+use crate::block_ticks::{decode_block_tick_queue, encode_block_tick_queue, BlockTickError, PendingBlockTick};
 use crate::chunk_state::{
     deserialize_finalization_state, serialize_finalization_state, ChunkState, ChunkStateError,
     CURRENT_LEVEL_CHUNK_VERSION, CURRENT_LEVEL_LEGACY_CHUNK_VERSION,
@@ -32,6 +33,7 @@ pub enum WorldStorageError {
     SubChunk(SubChunkError),
     ChunkState(ChunkStateError),
     Nbt(String),
+    BlockTicks(BlockTickError),
     Palette(String),
 }
 
@@ -226,6 +228,7 @@ pub struct ChunkColumnSnapshot {
     pub block_entities: Vec<NbtValue>,
     pub actor_records: Option<Vec<ActorRecord>>,
     pub legacy_entities: Vec<NbtValue>,
+    pub pending_ticks: Option<Vec<PendingBlockTick>>,
 }
 
 /// Loads version and finalization state together; absent version means no chunk column.
@@ -411,6 +414,23 @@ where
     let block_entities = load_block_entities(database, chunk_x, chunk_z, dimension_id)?;
     let actor_records = load_actor_records(database, chunk_x, chunk_z, dimension_id)?;
     let legacy_entities = load_legacy_entities(database, chunk_x, chunk_z, dimension_id)?;
+    let pending_ticks_key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::PendingTicks).to_vec()
+    } else {
+        dimension_chunk_key(
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            BedrockKeyType::PendingTicks,
+        )
+        .to_vec()
+    };
+    let pending_ticks = match database.get(&pending_ticks_key)? {
+        Some(value) if !value.is_empty() => Some(
+            decode_block_tick_queue(&value).map_err(WorldStorageError::BlockTicks)?,
+        ),
+        _ => None,
+    };
 
     Ok(Some(ChunkColumnSnapshot {
         header,
@@ -422,6 +442,7 @@ where
         block_entities,
         actor_records,
         legacy_entities,
+        pending_ticks,
     }))
 }
 
@@ -520,6 +541,17 @@ where
             .to_vec(),
         )
     };
+    let pending_ticks_key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::PendingTicks).to_vec()
+    } else {
+        dimension_chunk_key(
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            BedrockKeyType::PendingTicks,
+        )
+        .to_vec()
+    };
     let mut batch = WriteBatch::new();
     // Extra-block records have now been folded into the second sub-chunk layer.
     batch.delete(Bytes::from(block_extra_data_key));
@@ -567,6 +599,13 @@ where
         }
         batch.put(Bytes::from(data_2d_key), Bytes::from(value));
         batch.delete(Bytes::from(data_3d_key));
+    }
+
+    match encode_block_tick_queue(snapshot.pending_ticks.as_deref().unwrap_or(&[]))
+        .map_err(WorldStorageError::BlockTicks)?
+    {
+        Some(value) => batch.put(Bytes::from(pending_ticks_key), Bytes::from(value)),
+        None => batch.delete(Bytes::from(pending_ticks_key)),
     }
 
     if snapshot.block_entities.is_empty() {
@@ -1814,6 +1853,7 @@ mod tests {
             block_entities: block_entities.clone(),
             actor_records: Some(vec![actor.clone()]),
             legacy_entities: Vec::new(),
+            pending_ticks: None,
         };
 
         save_chunk_column_snapshot(
@@ -1918,6 +1958,7 @@ mod tests {
             block_entities: Vec::new(),
             actor_records: Some(Vec::new()),
             legacy_entities: Vec::new(),
+            pending_ticks: None,
         };
 
         save_chunk_column_snapshot(&database, 3, 7, 0, -4, 19, &snapshot, |_, _| None, true)
@@ -1950,6 +1991,7 @@ mod tests {
             block_entities: Vec::new(),
             actor_records: None,
             legacy_entities: Vec::new(),
+            pending_ticks: None,
         };
 
         assert!(matches!(
