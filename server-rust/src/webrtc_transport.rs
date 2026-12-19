@@ -8,12 +8,16 @@ use std::sync::Arc;
 
 use webrtc::data_channel::{DataChannel, DataChannelEvent};
 use webrtc::peer_connection::{
-    PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
+    sdp::session_description::RTCSessionDescription, PeerConnection, PeerConnectionBuilder,
+    PeerConnectionEventHandler, RTCConfigurationBuilder,
 };
 
+use crate::auth::verify_client_identity;
 use crate::codec::decode_packet_batch;
 use crate::compression::decode_batch;
 use crate::nethernet::{decode_unreliable, ReliableReassembler};
+use crate::sdp::{inspect_sdp, parse_client_identity};
+use crate::server_identity::ServerIdentity;
 
 const RELIABLE_CHANNEL: &str = "ReliableDataChannel";
 const UNRELIABLE_CHANNEL: &str = "UnreliableDataChannel";
@@ -132,4 +136,92 @@ pub async fn build_peer_connection(
         .await?;
 
     Ok(peer)
+}
+
+
+/// Authenticate a NetherNet offer, negotiate a WebRTC answer, wait for complete
+/// non-trickle ICE gathering, and attach the server's signed identity.
+///
+/// The caller must provide JWKS fetched from the configured trusted Minecraft
+/// authorization service. No token-provided key URL is ever followed.
+pub async fn create_authenticated_answer(
+    peer: &impl PeerConnection,
+    offer_sdp: &str,
+    server_identity: &ServerIdentity,
+    trusted_jwks_json: &str,
+    expected_issuer: &str,
+    expected_audience: &str,
+    now_unix: u64,
+) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+    let inspected_offer = inspect_sdp(offer_sdp.as_bytes())?;
+    let encoded_identity = inspected_offer
+        .identity
+        .as_deref()
+        .ok_or("NetherNet offer has no identity assertion")?;
+    let client_identity = parse_client_identity(encoded_identity)?;
+    verify_client_identity(
+        &client_identity,
+        &inspected_offer.fingerprints,
+        trusted_jwks_json,
+        expected_issuer,
+        expected_audience,
+        now_unix,
+    )?;
+
+    let remote_offer = RTCSessionDescription::offer(inspected_offer.without_identity)?;
+    peer.set_remote_description(remote_offer).await?;
+
+    let answer = peer.create_answer(None).await?;
+    let mut gathering_complete = peer.gathering_complete_promise().await;
+    peer.set_local_description(answer).await?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        gathering_complete.recv(),
+    )
+    .await
+    .map_err(|_| "ICE gathering timed out")?;
+
+    let local_answer = peer
+        .local_description()
+        .await
+        .ok_or("WebRTC did not produce a local SDP answer")?;
+    let inspected_answer = inspect_sdp(local_answer.sdp.as_bytes())?;
+    if inspected_answer.identity.is_some() {
+        return Err("WebRTC answer unexpectedly already contains an identity".into());
+    }
+    let identity_value = server_identity.identity_value(&inspected_answer.fingerprints, now_unix)?;
+    insert_identity_attribute(&local_answer.sdp, &identity_value)
+        .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { error.into() })
+}
+
+fn insert_identity_attribute(sdp: &str, identity: &str) -> Result<String, &'static str> {
+    if identity.is_empty() || identity.bytes().any(|byte| byte.is_ascii_whitespace()) {
+        return Err("invalid server identity value");
+    }
+    let insertion = sdp.find("m=").ok_or("SDP answer has no media section")?;
+    let mut answer = String::with_capacity(sdp.len() + identity.len() + 16);
+    answer.push_str(&sdp[..insertion]);
+    answer.push_str("a=identity:");
+    answer.push_str(identity);
+    answer.push_str("\r\n");
+    answer.push_str(&sdp[insertion..]);
+    Ok(answer)
+}
+
+#[cfg(test)]
+mod answer_sdp_tests {
+    use super::*;
+
+    #[test]
+    fn identity_attribute_is_inserted_before_media_sections() {
+        let sdp = "v=0\r\ns=-\r\nt=0 0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n";
+        let result = insert_identity_attribute(sdp, "signed-value").unwrap();
+        assert!(result.contains("t=0 0\r\na=identity:signed-value\r\nm="));
+    }
+
+    #[test]
+    fn rejects_whitespace_in_identity_attribute() {
+        let sdp = "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n";
+        assert!(insert_identity_attribute(sdp, "bad value").is_err());
+    }
 }
