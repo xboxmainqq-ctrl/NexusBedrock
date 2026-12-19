@@ -1,0 +1,561 @@
+//! Nukkit-MOT entity NBT compatibility adapter.
+//!
+//! This module ports the serializer-side normalization contract. Entity and block registries
+//! are injected by the caller so this layer stays independent from the runtime registries.
+
+use crate::nbt::NbtValue;
+
+const ENTITY_COORDINATES_MAX_VALUE: f64 = 2_100_000_000.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntityNbtLoadStatus {
+    Loadable,
+    PreserveOnly,
+    Invalid,
+}
+
+/// Normalizes one raw entity NBT compound before attempting to create a live entity.
+///
+/// `can_create_entity` mirrors Nukkit's Entity.canCreateEntity lookup.
+/// `identifier_to_nukkit_id` maps Bedrock identifiers to a registered Nukkit entity ID.
+/// `resolve_block_state` resolves legacy or vanilla block compounds to (legacy ID, metadata).
+pub fn normalize_for_nukkit_load<C, I, B>(
+    nbt: &mut NbtValue,
+    mut can_create_entity: C,
+    mut identifier_to_nukkit_id: I,
+    mut resolve_block_state: B,
+) -> EntityNbtLoadStatus
+where
+    C: FnMut(&str) -> bool,
+    I: FnMut(&str) -> Option<String>,
+    B: FnMut(&NbtValue) -> Option<(i32, i32)>,
+{
+    let NbtValue::Compound(fields) = nbt else {
+        return EntityNbtLoadStatus::Invalid;
+    };
+
+    let id_status = normalize_entity_id(
+        fields,
+        &mut can_create_entity,
+        &mut identifier_to_nukkit_id,
+    );
+    if id_status != EntityNbtLoadStatus::Loadable {
+        return id_status;
+    }
+
+    if !normalize_double_vector(fields, "Pos", [0.0; 3], true, true) {
+        return EntityNbtLoadStatus::Invalid;
+    }
+    if !normalize_double_vector(fields, "Motion", [0.0; 3], false, false) {
+        return EntityNbtLoadStatus::Invalid;
+    }
+    if !normalize_rotation(fields) {
+        return EntityNbtLoadStatus::Invalid;
+    }
+
+    put_base_defaults(fields);
+    normalize_entity_specific_fields(fields, &mut resolve_block_state)
+}
+
+fn normalize_entity_id<C, I>(
+    fields: &mut Vec<(String, NbtValue)>,
+    can_create_entity: &mut C,
+    identifier_to_nukkit_id: &mut I,
+) -> EntityNbtLoadStatus
+where
+    C: FnMut(&str) -> bool,
+    I: FnMut(&str) -> Option<String>,
+{
+    if let Some(value) = get(fields, "id") {
+        let id = match value {
+            NbtValue::String(id) => id.as_str(),
+            _ => "",
+        };
+        return if can_create_entity(id) {
+            EntityNbtLoadStatus::Loadable
+        } else {
+            EntityNbtLoadStatus::PreserveOnly
+        };
+    }
+
+    let Some(NbtValue::String(identifier)) = get(fields, "identifier") else {
+        return EntityNbtLoadStatus::Invalid;
+    };
+    let Some(nukkit_id) = identifier_to_nukkit_id(identifier) else {
+        return EntityNbtLoadStatus::PreserveOnly;
+    };
+    set(fields, "id", NbtValue::String(nukkit_id));
+    EntityNbtLoadStatus::Loadable
+}
+
+fn normalize_double_vector(
+    fields: &mut Vec<(String, NbtValue)>,
+    name: &str,
+    defaults: [f64; 3],
+    required: bool,
+    coordinate: bool,
+) -> bool {
+    let mut values = defaults;
+    match get(fields, name) {
+        None if required => return false,
+        None => {}
+        Some(NbtValue::List(items)) if items.len() >= 3 => {
+            for index in 0..3 {
+                let Some(value) = number_as_f64(&items[index]) else {
+                    return false;
+                };
+                if !value.is_finite()
+                    || (coordinate && value.abs() > ENTITY_COORDINATES_MAX_VALUE)
+                {
+                    return false;
+                }
+                values[index] = value;
+            }
+        }
+        Some(_) => return false,
+    }
+
+    set(
+        fields,
+        name,
+        NbtValue::List(values.into_iter().map(NbtValue::Double).collect()),
+    );
+    true
+}
+
+fn normalize_rotation(fields: &mut Vec<(String, NbtValue)>) -> bool {
+    let mut values = [0.0f32; 2];
+    match get(fields, "Rotation") {
+        None => {}
+        Some(NbtValue::List(items)) => {
+            for index in 0..2 {
+                if let Some(item) = items.get(index) {
+                    if let Some(value) = number_as_f64(item) {
+                        let value = value as f32;
+                        values[index] = if value.is_finite() { value } else { 0.0 };
+                    }
+                }
+            }
+        }
+        Some(_) => return false,
+    }
+
+    set(
+        fields,
+        "Rotation",
+        NbtValue::List(values.into_iter().map(NbtValue::Float).collect()),
+    );
+    true
+}
+
+fn put_base_defaults(fields: &mut Vec<(String, NbtValue)>) {
+    if !contains_number(fields, "FallDistance") {
+        set(fields, "FallDistance", NbtValue::Float(0.0));
+    }
+    if !contains_number(fields, "Fire") {
+        set(fields, "Fire", NbtValue::Short(0));
+    }
+    if !contains_number(fields, "Air") {
+        set(fields, "Air", NbtValue::Short(300));
+    }
+    if !contains_number(fields, "OnGround") {
+        set(fields, "OnGround", NbtValue::Byte(0));
+    }
+    if !contains_number(fields, "Invulnerable") {
+        set(fields, "Invulnerable", NbtValue::Byte(0));
+    }
+    if !contains_number(fields, "Scale") {
+        set(fields, "Scale", NbtValue::Float(1.0));
+    }
+}
+
+fn normalize_entity_specific_fields<B>(
+    fields: &mut Vec<(String, NbtValue)>,
+    resolve_block_state: &mut B,
+) -> EntityNbtLoadStatus
+where
+    B: FnMut(&NbtValue) -> Option<(i32, i32)>,
+{
+    normalize_painting(fields);
+    if is_entity(fields, "64", &["Item"]) {
+        return if normalize_item_entity(fields) {
+            EntityNbtLoadStatus::Loadable
+        } else {
+            EntityNbtLoadStatus::Invalid
+        };
+    }
+    if is_entity(fields, "69", &["XpOrb"]) {
+        return if normalize_xp_orb(fields) {
+            EntityNbtLoadStatus::Loadable
+        } else {
+            EntityNbtLoadStatus::Invalid
+        };
+    }
+    if is_entity(fields, "66", &["FallingSand", "FallingBlock"]) {
+        return normalize_falling_block(fields, resolve_block_state);
+    }
+    EntityNbtLoadStatus::Loadable
+}
+
+fn normalize_painting(fields: &mut Vec<(String, NbtValue)>) {
+    if is_entity(fields, "83", &["Painting"])
+        && get(fields, "Motive").is_none()
+        && matches!(get(fields, "Motif"), Some(NbtValue::String(_)))
+    {
+        if let Some(NbtValue::String(motif)) = get(fields, "Motif") {
+            set(fields, "Motive", NbtValue::String(motif.clone()));
+        }
+    }
+}
+
+fn normalize_item_entity(fields: &mut Vec<(String, NbtValue)>) -> bool {
+    let Some(NbtValue::Compound(item)) = get(fields, "Item") else {
+        return false;
+    };
+    if !contains_number(item, "Count") {
+        return false;
+    }
+    put_item_entity_defaults(fields);
+    true
+}
+
+fn normalize_xp_orb(fields: &mut Vec<(String, NbtValue)>) -> bool {
+    let Some(value) = get(fields, "Value").and_then(number_as_i32) else {
+        return false;
+    };
+    if value <= 0 {
+        return false;
+    }
+    put_item_entity_defaults(fields);
+    true
+}
+
+fn put_item_entity_defaults(fields: &mut Vec<(String, NbtValue)>) {
+    if !contains_number(fields, "Health") {
+        set(fields, "Health", NbtValue::Short(5));
+    }
+    if !contains_number(fields, "Age") {
+        set(fields, "Age", NbtValue::Short(0));
+    }
+    if !contains_number(fields, "PickupDelay") {
+        set(fields, "PickupDelay", NbtValue::Short(0));
+    }
+}
+
+fn normalize_falling_block<B>(
+    fields: &mut Vec<(String, NbtValue)>,
+    resolve_block_state: &mut B,
+) -> EntityNbtLoadStatus
+where
+    B: FnMut(&NbtValue) -> Option<(i32, i32)>,
+{
+    if normalize_legacy_falling_block_fields(fields) {
+        return EntityNbtLoadStatus::Loadable;
+    }
+    for name in ["Block", "FallingBlock"] {
+        if normalize_falling_block_from_compound(fields, name, resolve_block_state) {
+            return EntityNbtLoadStatus::Loadable;
+        }
+    }
+    EntityNbtLoadStatus::PreserveOnly
+}
+
+fn normalize_legacy_falling_block_fields(fields: &mut Vec<(String, NbtValue)>) -> bool {
+    let block_id = if get(fields, "TileID").is_some() {
+        get(fields, "TileID").and_then(number_as_i32)
+    } else {
+        get(fields, "Tile").and_then(number_as_i32)
+    };
+    let Some(block_id) = block_id else {
+        return false;
+    };
+    let data = match get(fields, "Data") {
+        Some(value) => {
+            let Some(data) = number_as_i32(value) else {
+                return false;
+            };
+            data as i8
+        }
+        None => 0,
+    };
+    put_falling_block_legacy_fields(fields, block_id, data)
+}
+
+fn normalize_falling_block_from_compound<B>(
+    fields: &mut Vec<(String, NbtValue)>,
+    name: &str,
+    resolve_block_state: &mut B,
+) -> bool
+where
+    B: FnMut(&NbtValue) -> Option<(i32, i32)>,
+{
+    let Some(NbtValue::Compound(block)) = get(fields, name) else {
+        return false;
+    };
+    if let Some(block_id) = get(block, "id").and_then(number_as_i32) {
+        let data = if let Some(value) = get(block, "val") {
+            let Some(data) = number_as_i32(value) else {
+                return false;
+            };
+            data as i8
+        } else if let Some(value) = get(block, "Data") {
+            let Some(data) = number_as_i32(value) else {
+                return false;
+            };
+            data as i8
+        } else {
+            0
+        };
+        return put_falling_block_legacy_fields(fields, block_id, data);
+    }
+    let Some((block_id, data)) = resolve_block_state(&NbtValue::Compound(block.clone())) else {
+        return false;
+    };
+    put_falling_block_legacy_fields(fields, block_id, data as i8)
+}
+
+fn put_falling_block_legacy_fields(
+    fields: &mut Vec<(String, NbtValue)>,
+    block_id: i32,
+    data: i8,
+) -> bool {
+    if block_id <= 0 {
+        return false;
+    }
+    set(fields, "TileID", NbtValue::Int(block_id));
+    set(fields, "Data", NbtValue::Byte(data));
+    true
+}
+
+fn is_entity(fields: &[(String, NbtValue)], network_id: &str, legacy_names: &[&str]) -> bool {
+    let Some(NbtValue::String(id)) = get(fields, "id") else {
+        return false;
+    };
+    id == network_id || legacy_names.iter().any(|name| id == name)
+}
+
+fn contains_number(fields: &[(String, NbtValue)], name: &str) -> bool {
+    get(fields, name).is_some_and(is_number)
+}
+
+fn is_number(value: &NbtValue) -> bool {
+    matches!(
+        value,
+        NbtValue::Byte(_)
+            | NbtValue::Short(_)
+            | NbtValue::Int(_)
+            | NbtValue::Long(_)
+            | NbtValue::Float(_)
+            | NbtValue::Double(_)
+    )
+}
+
+fn number_as_f64(value: &NbtValue) -> Option<f64> {
+    match value {
+        NbtValue::Byte(value) => Some(f64::from(*value)),
+        NbtValue::Short(value) => Some(f64::from(*value)),
+        NbtValue::Int(value) => Some(f64::from(*value)),
+        NbtValue::Long(value) => Some(*value as f64),
+        NbtValue::Float(value) => Some(f64::from(*value)),
+        NbtValue::Double(value) => Some(*value),
+        _ => None,
+    }
+}
+
+fn number_as_i32(value: &NbtValue) -> Option<i32> {
+    match value {
+        NbtValue::Byte(value) => Some(i32::from(*value)),
+        NbtValue::Short(value) => Some(i32::from(*value)),
+        NbtValue::Int(value) => Some(*value),
+        NbtValue::Long(value) => Some(*value as i32),
+        NbtValue::Float(value) => Some(*value as i32),
+        NbtValue::Double(value) => Some(*value as i32),
+        _ => None,
+    }
+}
+
+fn get<'a>(fields: &'a [(String, NbtValue)], name: &str) -> Option<&'a NbtValue> {
+    fields
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value)
+}
+
+fn set(fields: &mut Vec<(String, NbtValue)>, name: &str, value: NbtValue) {
+    if let Some((_, current)) = fields.iter_mut().find(|(key, _)| key == name) {
+        *current = value;
+    } else {
+        fields.push((name.to_owned(), value));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base_entity(id: &str) -> NbtValue {
+        NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String(id.into())),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Int(12),
+                    NbtValue::Double(64.5),
+                    NbtValue::Float(-3.0),
+                ]),
+            ),
+        ])
+    }
+
+    #[test]
+    fn normalizes_identifier_vectors_and_base_defaults() {
+        let mut entity = NbtValue::Compound(vec![
+            ("identifier".into(), NbtValue::String("minecraft:pig".into())),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Int(12),
+                    NbtValue::Double(64.5),
+                    NbtValue::Float(-3.0),
+                ]),
+            ),
+        ]);
+        let status = normalize_for_nukkit_load(
+            &mut entity,
+            |id| id == "Pig",
+            |identifier| {
+                (identifier == "minecraft:pig").then(|| "Pig".to_owned())
+            },
+            |_| None,
+        );
+        assert_eq!(status, EntityNbtLoadStatus::Loadable);
+        let NbtValue::Compound(fields) = entity else {
+            panic!("compound expected");
+        };
+        assert_eq!(get(&fields, "id"), Some(&NbtValue::String("Pig".into())));
+        assert_eq!(
+            get(&fields, "Pos"),
+            Some(&NbtValue::List(vec![
+                NbtValue::Double(12.0),
+                NbtValue::Double(64.5),
+                NbtValue::Double(-3.0),
+            ]))
+        );
+        assert_eq!(
+            get(&fields, "Motion"),
+            Some(&NbtValue::List(vec![
+                NbtValue::Double(0.0),
+                NbtValue::Double(0.0),
+                NbtValue::Double(0.0),
+            ]))
+        );
+        assert_eq!(get(&fields, "Air"), Some(&NbtValue::Short(300)));
+        assert_eq!(get(&fields, "OnGround"), Some(&NbtValue::Byte(0)));
+        assert_eq!(
+            get(&fields, "Rotation"),
+            Some(&NbtValue::List(vec![
+                NbtValue::Float(0.0),
+                NbtValue::Float(0.0),
+            ]))
+        );
+    }
+
+    #[test]
+    fn preserves_unknown_entity_ids_without_rewriting_them() {
+        let mut entity = base_entity("missing:plugin_entity");
+        let status =
+            normalize_for_nukkit_load(&mut entity, |_| false, |_| None, |_| None);
+        assert_eq!(status, EntityNbtLoadStatus::PreserveOnly);
+        let NbtValue::Compound(fields) = entity else {
+            panic!("compound expected");
+        };
+        assert_eq!(get(&fields, "id"), Some(&NbtValue::String("missing:plugin_entity".into())));
+        assert!(get(&fields, "Motion").is_none());
+    }
+
+    #[test]
+    fn drops_entities_with_missing_or_invalid_position() {
+        let mut missing_pos = NbtValue::Compound(vec![(
+            "id".into(),
+            NbtValue::String("Pig".into()),
+        )]);
+        assert_eq!(
+            normalize_for_nukkit_load(&mut missing_pos, |_| true, |_| None, |_| None),
+            EntityNbtLoadStatus::Invalid
+        );
+
+        let mut bad_pos = base_entity("Pig");
+        if let NbtValue::Compound(fields) = &mut bad_pos {
+            set(fields, "Pos", NbtValue::List(vec![NbtValue::Int(1)]));
+        }
+        assert_eq!(
+            normalize_for_nukkit_load(&mut bad_pos, |_| true, |_| None, |_| None),
+            EntityNbtLoadStatus::Invalid
+        );
+    }
+
+    #[test]
+    fn normalizes_item_entity_required_fields_and_defaults() {
+        let mut entity = NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String("64".into())),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Double(1.0),
+                    NbtValue::Double(2.0),
+                    NbtValue::Double(3.0),
+                ]),
+            ),
+            (
+                "Item".into(),
+                NbtValue::Compound(vec![("Count".into(), NbtValue::Byte(1))]),
+            ),
+        ]);
+        assert_eq!(
+            normalize_for_nukkit_load(&mut entity, |id| id == "64", |_| None, |_| None),
+            EntityNbtLoadStatus::Loadable
+        );
+        let NbtValue::Compound(fields) = entity else {
+            panic!("compound expected");
+        };
+        assert_eq!(get(&fields, "Health"), Some(&NbtValue::Short(5)));
+        assert_eq!(get(&fields, "Age"), Some(&NbtValue::Short(0)));
+        assert_eq!(get(&fields, "PickupDelay"), Some(&NbtValue::Short(0)));
+    }
+
+    #[test]
+    fn rejects_invalid_xp_orbs_and_preserves_unresolved_falling_blocks() {
+        let mut orb = NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String("69".into())),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Double(0.0),
+                    NbtValue::Double(0.0),
+                    NbtValue::Double(0.0),
+                ]),
+            ),
+            ("Value".into(), NbtValue::Int(0)),
+        ]);
+        assert_eq!(
+            normalize_for_nukkit_load(&mut orb, |id| id == "69", |_| None, |_| None),
+            EntityNbtLoadStatus::Invalid
+        );
+
+        let mut falling = NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String("66".into())),
+            (
+                "Pos".into(),
+                NbtValue::List(vec![
+                    NbtValue::Double(0.0),
+                    NbtValue::Double(0.0),
+                    NbtValue::Double(0.0),
+                ]),
+            ),
+        ]);
+        assert_eq!(
+            normalize_for_nukkit_load(&mut falling, |id| id == "66", |_| None, |_| None),
+            EntityNbtLoadStatus::PreserveOnly
+        );
+    }
+}
