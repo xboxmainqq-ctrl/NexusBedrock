@@ -411,7 +411,10 @@ mod tests {
     #[test]
     fn normalizes_identifier_vectors_and_base_defaults() {
         let mut entity = NbtValue::Compound(vec![
-            ("identifier".into(), NbtValue::String("minecraft:pig".into())),
+            (
+                "identifier".into(),
+                NbtValue::String("minecraft:pig".into()),
+            ),
             (
                 "Pos".into(),
                 NbtValue::List(vec![
@@ -424,9 +427,7 @@ mod tests {
         let status = normalize_for_nukkit_load(
             &mut entity,
             |id| id == "Pig",
-            |identifier| {
-                (identifier == "minecraft:pig").then(|| "Pig".to_owned())
-            },
+            |identifier| (identifier == "minecraft:pig").then(|| "Pig".to_owned()),
             |_| None,
         );
         assert_eq!(status, EntityNbtLoadStatus::Loadable);
@@ -464,22 +465,22 @@ mod tests {
     #[test]
     fn preserves_unknown_entity_ids_without_rewriting_them() {
         let mut entity = base_entity("missing:plugin_entity");
-        let status =
-            normalize_for_nukkit_load(&mut entity, |_| false, |_| None, |_| None);
+        let status = normalize_for_nukkit_load(&mut entity, |_| false, |_| None, |_| None);
         assert_eq!(status, EntityNbtLoadStatus::PreserveOnly);
         let NbtValue::Compound(fields) = entity else {
             panic!("compound expected");
         };
-        assert_eq!(get(&fields, "id"), Some(&NbtValue::String("missing:plugin_entity".into())));
+        assert_eq!(
+            get(&fields, "id"),
+            Some(&NbtValue::String("missing:plugin_entity".into()))
+        );
         assert!(get(&fields, "Motion").is_none());
     }
 
     #[test]
     fn drops_entities_with_missing_or_invalid_position() {
-        let mut missing_pos = NbtValue::Compound(vec![(
-            "id".into(),
-            NbtValue::String("Pig".into()),
-        )]);
+        let mut missing_pos =
+            NbtValue::Compound(vec![("id".into(), NbtValue::String("Pig".into()))]);
         assert_eq!(
             normalize_for_nukkit_load(&mut missing_pos, |_| true, |_| None, |_| None),
             EntityNbtLoadStatus::Invalid
