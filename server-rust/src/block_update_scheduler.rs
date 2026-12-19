@@ -132,8 +132,29 @@ fn same_identity(left: &PendingBlockTick, right: &PendingBlockTick) -> bool {
     left.x == right.x
         && left.y == right.y
         && left.z == right.z
-        && left.block_state == right.block_state
-        && left.legacy_tile_id == right.legacy_tile_id
+        && block_identity_matches(left, right)
+}
+
+fn block_identity_matches(left: &PendingBlockTick, right: &PendingBlockTick) -> bool {
+    fn modern_name(tick: &PendingBlockTick) -> Option<&str> {
+        let Some(crate::nbt::NbtValue::Compound(state)) = &tick.block_state else {
+            return None;
+        };
+        state.iter().find_map(|(key, value)| {
+            if key == "name" {
+                if let crate::nbt::NbtValue::String(name) = value {
+                    return Some(name.as_str());
+                }
+            }
+            None
+        })
+    }
+
+    match (modern_name(left), modern_name(right)) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) => left.legacy_tile_id == right.legacy_tile_id,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -176,6 +197,30 @@ mod tests {
         let mut queue = BlockUpdateScheduler::new(0);
         assert!(queue.schedule(5, tick(7, 0, 0)));
         assert!(!queue.schedule(20, tick(7, 99, 4)));
+        assert_eq!(queue.pending_count(), 1);
+    }
+
+    #[test]
+    fn deduplicates_same_block_name_even_when_state_properties_differ() {
+        let mut queue = BlockUpdateScheduler::new(0);
+        let mut first = tick(7, 0, 0);
+        first.block_state = Some(NbtValue::Compound(vec![
+            ("name".into(), NbtValue::String("minecraft:fire".into())),
+            ("states".into(), NbtValue::Compound(vec![(
+                "age".into(),
+                NbtValue::Int(1),
+            )])),
+        ]));
+        let mut second = tick(7, 20, 3);
+        second.block_state = Some(NbtValue::Compound(vec![
+            ("name".into(), NbtValue::String("minecraft:fire".into())),
+            ("states".into(), NbtValue::Compound(vec![(
+                "age".into(),
+                NbtValue::Int(2),
+            )])),
+        ]));
+        assert!(queue.schedule(5, first));
+        assert!(!queue.schedule(20, second));
         assert_eq!(queue.pending_count(), 1);
     }
 
