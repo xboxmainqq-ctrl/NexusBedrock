@@ -30,8 +30,9 @@ impl std::fmt::Display for ChunkStateError {
             Self::UnsupportedValue(value) => {
                 write!(formatter, "unsupported Bedrock chunk finalization state: {value}")
             }
-            Self::NewChunkHasNoBedrockFinalizationState => formatter
-                .write_str("ungenerated chunks do not have a Bedrock finalization state"),
+            Self::NewChunkHasNoBedrockFinalizationState => {
+                formatter.write_str("ungenerated chunks do not have a Bedrock finalization state")
+            }
         }
     }
 }
@@ -42,7 +43,9 @@ impl std::error::Error for ChunkStateError {}
 pub fn read_finalization_state_value(bytes: Option<&[u8]>) -> Option<u32> {
     let bytes = bytes.filter(|value| !value.is_empty())?;
     if bytes.len() >= 4 {
-        Some(u32::from_le_bytes(bytes[..4].try_into().expect("four bytes")))
+        Some(u32::from_le_bytes(
+            bytes[..4].try_into().expect("four bytes"),
+        ))
     } else {
         Some(u32::from(bytes[0]))
     }
@@ -78,21 +81,42 @@ mod tests {
 
     #[test]
     fn missing_finalization_state_defaults_to_finished() {
-        assert_eq!(deserialize_finalization_state(None), Ok(ChunkState::Finished));
-        assert_eq!(deserialize_finalization_state(Some(&[])), Ok(ChunkState::Finished));
+        assert_eq!(
+            deserialize_finalization_state(None),
+            Ok(ChunkState::Finished)
+        );
+        assert_eq!(
+            deserialize_finalization_state(Some(&[])),
+            Ok(ChunkState::Finished)
+        );
     }
 
     #[test]
     fn decodes_bedrock_finalization_values() {
-        assert_eq!(deserialize_finalization_state(Some(&[0, 0, 0, 0])), Ok(ChunkState::Generated));
-        assert_eq!(deserialize_finalization_state(Some(&[1, 0, 0, 0])), Ok(ChunkState::Populated));
-        assert_eq!(deserialize_finalization_state(Some(&[2, 0, 0, 0])), Ok(ChunkState::Finished));
-        assert_eq!(deserialize_finalization_state(Some(&[3, 0, 0, 0])), Ok(ChunkState::Finished));
+        assert_eq!(
+            deserialize_finalization_state(Some(&[0, 0, 0, 0])),
+            Ok(ChunkState::Generated)
+        );
+        assert_eq!(
+            deserialize_finalization_state(Some(&[1, 0, 0, 0])),
+            Ok(ChunkState::Populated)
+        );
+        assert_eq!(
+            deserialize_finalization_state(Some(&[2, 0, 0, 0])),
+            Ok(ChunkState::Finished)
+        );
+        assert_eq!(
+            deserialize_finalization_state(Some(&[3, 0, 0, 0])),
+            Ok(ChunkState::Finished)
+        );
     }
 
     #[test]
     fn accepts_short_legacy_value_and_rejects_unknown_state() {
-        assert_eq!(deserialize_finalization_state(Some(&[1])), Ok(ChunkState::Populated));
+        assert_eq!(
+            deserialize_finalization_state(Some(&[1])),
+            Ok(ChunkState::Populated)
+        );
         assert_eq!(
             deserialize_finalization_state(Some(&[9, 0, 0, 0])),
             Err(ChunkStateError::UnsupportedValue(9))
