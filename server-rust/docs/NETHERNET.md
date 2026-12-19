@@ -82,3 +82,16 @@ Before adding that route, NexoraRust must have all of the following:
 - Tests using captured protocol fixtures that contain no real player secrets.
 
 Only after these gates pass should `GET /v1/join` return a success status.
+
+## SDP inspection module
+
+The new `src/sdp.rs` module performs bounded, non-cryptographic inspection
+of an incoming SDP document. It enforces a 256 KiB input limit, extracts
+fingerprint attributes and a single identity attribute, and produces an SDP
+copy with the identity line removed before it is handed to WebRTC.
+
+This is deliberately only a parsing boundary. It does **not** decode or
+validate the identity envelope, verify the GameServerToken JWT, verify the
+detached fingerprint JWS, or authorize a player. Signaling must remain
+disabled until those cryptographic checks and server-side identity signing
+are implemented.
