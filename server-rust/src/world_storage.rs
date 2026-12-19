@@ -311,9 +311,9 @@ where
         // Nukkit-MOT changed the legacy key layout at chunk version 3.
         let (x, y, z) = if chunk_version >= 3 {
             (
-                ((packed_position >> 12) & 0x0f) as usize,
-                (packed_position & 0xff) as usize,
-                ((packed_position >> 8) & 0x0f) as usize,
+                (packed_position & 0x0f) as usize,
+                ((packed_position >> 9) & 0xff) as usize,
+                ((packed_position >> 4) & 0x0f) as usize,
             )
         } else {
             (
@@ -366,7 +366,7 @@ where
     let Some(header) = load_chunk_column_header(database, chunk_x, chunk_z, dimension_id)? else {
         return Ok(None);
     };
-    if header.version < 3 || header.version > CURRENT_LEVEL_CHUNK_VERSION {
+    if header.version > CURRENT_LEVEL_CHUNK_VERSION {
         return Err(WorldStorageError::UnsupportedChunkVersion(header.version));
     }
 
@@ -1981,7 +1981,7 @@ mod tests {
     }
 
     #[test]
-    fn chunk_column_loader_rejects_versions_without_a_nukkit_serializer() {
+    fn chunk_column_loader_accepts_legacy_chunk_versions() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
         save_chunk_metadata(&database, -1, 2, 0, ChunkState::Finished, true)
@@ -1990,9 +1990,8 @@ mod tests {
             .put(&chunk_key(-1, 2, BedrockKeyType::Version), &[2], true)
             .unwrap();
 
-        assert!(matches!(
-            load_chunk_column_snapshot(&database, -1, 2, 0, -4, 19, |_, _| Some(0), |_, _| 0,),
-            Err(WorldStorageError::UnsupportedChunkVersion(2))
-        ));
+        assert!(load_chunk_column_snapshot(&database, -1, 2, 0, -4, 19, |_, _| Some(0), |_, _| 0,)
+            .unwrap()
+            .is_some());
     }
 }
