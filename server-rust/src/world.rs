@@ -1,6 +1,7 @@
 //! World and chunk manager modeled after Nukkit-MOT Level/ChunkManager.
 
 use crate::chunk::{BlockState, Chunk, LocalBlockPos, CHUNK_WIDTH};
+use crate::world_storage::ChunkColumnSnapshot;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -52,6 +53,8 @@ pub enum WorldError {
     DuplicateWorld,
     WorldNotFound,
     PoisonedLock,
+    InvalidStoredChunk,
+    Palette(String),
 }
 
 #[derive(Debug)]
@@ -127,6 +130,67 @@ impl World {
             .read()
             .map_err(|_| WorldError::PoisonedLock)?
             .len())
+    }
+
+    /// Restores the block layers from a decoded Nukkit-MOT persistence snapshot.
+    ///
+    /// Block palette runtime IDs are copied into the in-memory chunk; biome, height-map,
+    /// block-entity and actor data remain on the snapshot for their respective systems.
+    /// The existing block map is replaced only after the entire section payload validates.
+    pub fn restore_chunk_column_blocks(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        snapshot: &ChunkColumnSnapshot,
+    ) -> Result<(), WorldError> {
+        let mut blocks = Vec::new();
+
+        for (section_y, layers) in &snapshot.subchunks {
+            if layers.len() > 2 {
+                return Err(WorldError::InvalidStoredChunk);
+            }
+            for (layer_index, storage) in layers.iter().enumerate() {
+                for index in 0..4096usize {
+                    let runtime_id = storage
+                        .get(index)
+                        .map_err(|error| WorldError::Palette(format!("{error:?}")))?;
+                    if runtime_id == 0 {
+                        continue;
+                    }
+
+                    let local_x = ((index >> 8) & 0x0f) as u8;
+                    let local_z = ((index >> 4) & 0x0f) as u8;
+                    let local_y = (index & 0x0f) as i32;
+                    let world_y = i32::from(*section_y) * 16 + local_y;
+                    if !(self.config.min_y..self.config.max_y).contains(&world_y) {
+                        return Err(WorldError::InvalidStoredChunk);
+                    }
+
+                    blocks.push((
+                        LocalBlockPos {
+                            x: local_x,
+                            y: world_y,
+                            z: local_z,
+                            layer: layer_index as u8,
+                        },
+                        BlockState {
+                            runtime_id,
+                            data: 0,
+                        },
+                    ));
+                }
+            }
+        }
+
+        let chunk = self.get_or_create_chunk(chunk_x, chunk_z)?;
+        let replaced = chunk
+            .write()
+            .map_err(|_| WorldError::PoisonedLock)?
+            .replace_blocks(blocks);
+        if !replaced {
+            return Err(WorldError::InvalidStoredChunk);
+        }
+        Ok(())
     }
 
     pub fn get_block(&self, x: i32, y: i32, z: i32, layer: u8) -> Result<BlockState, WorldError> {
@@ -261,6 +325,95 @@ mod tests {
         assert!(world.set_block(-1, 64, -17, 0, state).unwrap());
         assert_eq!(world.get_block(-1, 64, -17, 0).unwrap(), state);
         assert_eq!(world.chunk_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn restores_block_palettes_from_a_persisted_chunk_snapshot() {
+        use crate::chunk_state::ChunkState;
+        use crate::leveldb::BedrockKeyType;
+        use crate::palette::PalettedStorage;
+
+        let world = World::new(WorldConfig::new("world", 9)).unwrap();
+        let mut base_layer = PalettedStorage::new(0);
+        let mut overlay_layer = PalettedStorage::new(0);
+        let base_index = (2usize << 8) | (3usize << 4) | 7usize;
+        let overlay_index = (4usize << 8) | (5usize << 4) | 8usize;
+        base_layer.set(base_index, 7).unwrap();
+        overlay_layer.set(overlay_index, 9).unwrap();
+
+        let mut subchunks = std::collections::BTreeMap::new();
+        subchunks.insert(-4, vec![base_layer, overlay_layer]);
+        let snapshot = ChunkColumnSnapshot {
+            header: crate::world_storage::ChunkColumnHeader {
+                version: 42,
+                state: ChunkState::Finished,
+            },
+            needs_rewrite: false,
+            subchunks,
+            height_map: [0; 256],
+            biomes_2d: None,
+            biomes_3d: None,
+            block_entities: Vec::new(),
+            actor_records: None,
+            legacy_entities: Vec::new(),
+        };
+
+        world
+            .restore_chunk_column_blocks(-1, 3, &snapshot)
+            .unwrap();
+        assert_eq!(
+            world.get_block(-14, -57, 51, 0).unwrap(),
+            BlockState {
+                runtime_id: 7,
+                data: 0,
+            }
+        );
+        assert_eq!(
+            world.get_block(-12, -56, 53, 1).unwrap(),
+            BlockState {
+                runtime_id: 9,
+                data: 0,
+            }
+        );
+        assert_eq!(world.chunk_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn refuses_out_of_world_snapshot_without_replacing_existing_blocks() {
+        use crate::chunk_state::ChunkState;
+        use crate::palette::PalettedStorage;
+
+        let world = World::new(WorldConfig::new("world", 9)).unwrap();
+        let existing = BlockState {
+            runtime_id: 3,
+            data: 0,
+        };
+        world.set_block(0, 64, 0, 0, existing).unwrap();
+
+        let mut layer = PalettedStorage::new(0);
+        layer.set(0, 5).unwrap();
+        let mut subchunks = std::collections::BTreeMap::new();
+        subchunks.insert(20, vec![layer, PalettedStorage::new(0)]);
+        let snapshot = ChunkColumnSnapshot {
+            header: crate::world_storage::ChunkColumnHeader {
+                version: 42,
+                state: ChunkState::Finished,
+            },
+            needs_rewrite: false,
+            subchunks,
+            height_map: [0; 256],
+            biomes_2d: None,
+            biomes_3d: None,
+            block_entities: Vec::new(),
+            actor_records: None,
+            legacy_entities: Vec::new(),
+        };
+
+        assert_eq!(
+            world.restore_chunk_column_blocks(0, 0, &snapshot),
+            Err(WorldError::InvalidStoredChunk)
+        );
+        assert_eq!(world.get_block(0, 64, 0, 0).unwrap(), existing);
     }
 
     #[test]
