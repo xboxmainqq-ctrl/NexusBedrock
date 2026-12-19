@@ -90,8 +90,16 @@ mod tests {
     #[test]
     fn chunk_stores_and_removes_sparse_blocks() {
         let mut chunk = Chunk::new(-2, 4, -64, 320);
-        let pos = LocalBlockPos { x: 15, y: 70, z: 0, layer: 0 };
-        let stone = BlockState { runtime_id: 1, data: 0 };
+        let pos = LocalBlockPos {
+            x: 15,
+            y: 70,
+            z: 0,
+            layer: 0,
+        };
+        let stone = BlockState {
+            runtime_id: 1,
+            data: 0,
+        };
 
         assert!(chunk.set_block(pos, stone));
         assert_eq!(chunk.get_block(pos), stone);
@@ -103,8 +111,41 @@ mod tests {
     #[test]
     fn rejects_out_of_bounds_positions_and_invalid_layers() {
         let mut chunk = Chunk::new(0, 0, -64, 320);
-        assert!(!chunk.set_block(LocalBlockPos { x: 16, y: 0, z: 0, layer: 0 }, BlockState { runtime_id: 1, data: 0 }));
-        assert!(!chunk.set_block(LocalBlockPos { x: 0, y: 320, z: 0, layer: 0 }, BlockState { runtime_id: 1, data: 0 }));
-        assert!(!chunk.set_block(LocalBlockPos { x: 0, y: 0, z: 0, layer: 2 }, BlockState { runtime_id: 1, data: 0 }));
+        assert!(!chunk.set_block(
+            LocalBlockPos {
+                x: 16,
+                y: 0,
+                z: 0,
+                layer: 0
+            },
+            BlockState {
+                runtime_id: 1,
+                data: 0
+            }
+        ));
+        assert!(!chunk.set_block(
+            LocalBlockPos {
+                x: 0,
+                y: 320,
+                z: 0,
+                layer: 0
+            },
+            BlockState {
+                runtime_id: 1,
+                data: 0
+            }
+        ));
+        assert!(!chunk.set_block(
+            LocalBlockPos {
+                x: 0,
+                y: 0,
+                z: 0,
+                layer: 2
+            },
+            BlockState {
+                runtime_id: 1,
+                data: 0
+            }
+        ));
     }
 }
