@@ -71,15 +71,15 @@ pub fn prepare_entity_for_save(
     };
 
     if let Some(identifier) = identifier {
-        set(fields, "identifier", NbtValue::String(identifier.to_owned()));
+        set(
+            fields,
+            "identifier",
+            NbtValue::String(identifier.to_owned()),
+        );
     }
 
     if get(fields, "UniqueID").is_some() {
-        return Some(
-            get(fields, "UniqueID")
-                .and_then(number_as_i64)
-                .unwrap_or(0),
-        );
+        return Some(get(fields, "UniqueID").and_then(number_as_i64).unwrap_or(0));
     }
 
     let mut unique_id = match uuid_bits {
@@ -130,9 +130,8 @@ where
         return EntityNbtLoadStatus::Invalid;
     };
     let identifier = identifier.clone();
-    let nukkit_id = identifier_to_nukkit_id(&identifier).or_else(|| {
-        can_create_entity(&identifier).then(|| identifier.clone())
-    });
+    let nukkit_id = identifier_to_nukkit_id(&identifier)
+        .or_else(|| can_create_entity(&identifier).then(|| identifier.clone()));
     let Some(nukkit_id) = nukkit_id else {
         return EntityNbtLoadStatus::PreserveOnly;
     };
@@ -597,12 +596,7 @@ mod tests {
     fn prepare_for_save_preserves_existing_unique_id_and_sets_identifier() {
         let mut entity = NbtValue::Compound(vec![("UniqueID".into(), NbtValue::Long(44))]);
         assert_eq!(
-            prepare_entity_for_save(
-                &mut entity,
-                Some("minecraft:pig"),
-                99,
-                Some((11, 22)),
-            ),
+            prepare_entity_for_save(&mut entity, Some("minecraft:pig"), 99, Some((11, 22)),),
             Some(44)
         );
         let NbtValue::Compound(fields) = entity else {
@@ -643,7 +637,10 @@ mod tests {
         );
 
         let mut one = NbtValue::Compound(Vec::new());
-        assert_eq!(prepare_entity_for_save(&mut one, None, 0, Some((0, 0))), Some(1));
+        assert_eq!(
+            prepare_entity_for_save(&mut one, None, 0, Some((0, 0))),
+            Some(1)
+        );
     }
 
     #[test]
