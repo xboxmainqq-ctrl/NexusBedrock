@@ -64,33 +64,31 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
                         };
 
                         match decoded {
-                            Ok(Some(batch)) => {
-                                match decode_batch(&batch) {
-                                    Ok(decompressed) => match decode_packet_batch(&decompressed) {
-                                        Ok(packets) => {
-                                            let ids: Vec<u32> = packets
-                                                .iter()
-                                                .take(8)
-                                                .map(|packet| packet.id)
-                                                .collect();
-                                            println!(
-                                                "NetherNet: decoded {} Bedrock packets from {label}; first IDs: {ids:?}",
-                                                packets.len()
-                                            );
-                                        }
-                                        Err(error) => {
-                                            eprintln!(
-                                                "NetherNet: invalid packet batch on {label}: {error}"
-                                            );
-                                        }
-                                    },
-                                    Err(error) => {
-                                        eprintln!(
-                                            "NetherNet: invalid compressed batch on {label}: {error}"
+                            Ok(Some(batch)) => match decode_batch(&batch) {
+                                Ok(decompressed) => match decode_packet_batch(&decompressed) {
+                                    Ok(packets) => {
+                                        let ids: Vec<u32> = packets
+                                            .iter()
+                                            .take(8)
+                                            .map(|packet| packet.id)
+                                            .collect();
+                                        println!(
+                                            "NetherNet: decoded {} Bedrock packets from {label}; first IDs: {ids:?}",
+                                            packets.len()
                                         );
                                     }
+                                    Err(error) => {
+                                        eprintln!(
+                                            "NetherNet: invalid packet batch on {label}: {error}"
+                                        );
+                                    }
+                                },
+                                Err(error) => {
+                                    eprintln!(
+                                        "NetherNet: invalid compressed batch on {label}: {error}"
+                                    );
                                 }
-                            }
+                            },
                             Ok(None) => {}
                             Err(error) => {
                                 eprintln!("NetherNet: invalid frame on {label}: {error}");
