@@ -1,6 +1,7 @@
 //! NexoraRust — an independent Bedrock server implementation.
 
 mod codec;
+mod compression;
 mod nethernet;
 mod server;
 mod status;
