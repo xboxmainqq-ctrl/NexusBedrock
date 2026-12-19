@@ -228,12 +228,8 @@ pub fn verify_client_identity(
         return Err(AuthError::InvalidPublicKey);
     }
 
-    sdp::verify_detached_fingerprints_jws(
-        &identity.fingerprints_jws,
-        fingerprints,
-        &cpk_der,
-    )
-    .map_err(|_| AuthError::InvalidFingerprintSignature)?;
+    sdp::verify_detached_fingerprints_jws(&identity.fingerprints_jws, fingerprints, &cpk_der)
+        .map_err(|_| AuthError::InvalidFingerprintSignature)?;
 
     Ok(cpk_der)
 }
