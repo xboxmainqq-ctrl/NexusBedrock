@@ -53,6 +53,7 @@ impl ReliableReassembler {
     /// application message is ready, or None while waiting for more fragments.
     pub fn push(&mut self, frame: &[u8]) -> Result<Option<Vec<u8>>, FrameError> {
         let Some((&header, payload)) = frame.split_first() else {
+            self.reset();
             return Err(FrameError::EmptyFrame);
         };
 
@@ -72,6 +73,7 @@ impl ReliableReassembler {
 
             self.buffer.extend_from_slice(payload);
             if header == 0 {
+                self.expected_header = None;
                 return Ok(Some(std::mem::take(&mut self.buffer)));
             }
 
@@ -204,6 +206,7 @@ mod tests {
             reassembler.push(&[0, 5, 6]),
             Ok(Some(vec![1, 2, 3, 4, 5, 6]))
         );
+        assert!(!reassembler.is_assembling());
     }
 
     #[test]
