@@ -9,6 +9,8 @@ pub enum CodecError {
     TruncatedVarInt,
     VarIntTooLong,
     PayloadTooLarge,
+    TruncatedPacket,
+    PacketTooLarge,
 }
 
 impl std::fmt::Display for CodecError {
@@ -17,6 +19,8 @@ impl std::fmt::Display for CodecError {
             Self::TruncatedVarInt => write!(f, "truncated variable-length integer"),
             Self::VarIntTooLong => write!(f, "variable-length integer exceeds 5 bytes"),
             Self::PayloadTooLarge => write!(f, "packet payload is too large"),
+            Self::TruncatedPacket => write!(f, "packet batch ends in the middle of a packet"),
+            Self::PacketTooLarge => write!(f, "packet exceeds the configured size limit"),
         }
     }
 }
@@ -79,6 +83,55 @@ impl Packet {
     }
 }
 
+
+/// Maximum decoded packet size accepted by the batch framing helpers (2 MiB).
+pub const MAX_PACKET_SIZE: usize = 2 * 1024 * 1024;
+
+/// Encode packets into the length-prefixed payload used inside a Bedrock batch.
+///
+/// Compression and the outer batch header are deliberately handled by a
+/// separate layer. Each packet is encoded as: VarUInt byte length + packet.
+pub fn encode_packet_batch(packets: &[Packet]) -> Result<Vec<u8>, CodecError> {
+    let mut output = Vec::new();
+
+    for packet in packets {
+        let encoded = packet.encode()?;
+        if encoded.len() > MAX_PACKET_SIZE {
+            return Err(CodecError::PacketTooLarge);
+        }
+        encode_var_u32(encoded.len() as u32, &mut output);
+        output.extend_from_slice(&encoded);
+    }
+
+    Ok(output)
+}
+
+/// Decode a decompressed batch payload into individual Bedrock packets.
+pub fn decode_packet_batch(input: &[u8]) -> Result<Vec<Packet>, CodecError> {
+    let mut packets = Vec::new();
+    let mut offset = 0;
+
+    while offset < input.len() {
+        let (packet_len, prefix_len) = decode_var_u32(&input[offset..])?;
+        offset += prefix_len;
+
+        let packet_len = packet_len as usize;
+        if packet_len > MAX_PACKET_SIZE {
+            return Err(CodecError::PacketTooLarge);
+        }
+
+        let end = offset.checked_add(packet_len).ok_or(CodecError::PacketTooLarge)?;
+        if end > input.len() {
+            return Err(CodecError::TruncatedPacket);
+        }
+
+        packets.push(Packet::decode(&input[offset..end])?);
+        offset = end;
+    }
+
+    Ok(packets)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,6 +143,35 @@ mod tests {
             encode_var_u32(value, &mut encoded);
             assert_eq!(decode_var_u32(&encoded), Ok((value, encoded.len())));
         }
+    }
+
+    #[test]
+    fn packet_batch_round_trip_handles_multiple_packets() {
+        let packets = vec![
+            Packet { id: 1, payload: vec![10, 20] },
+            Packet { id: 300, payload: vec![] },
+            Packet { id: 0x1234, payload: vec![30, 40, 50] },
+        ];
+        let encoded = encode_packet_batch(&packets).unwrap();
+        assert_eq!(decode_packet_batch(&encoded).unwrap(), packets);
+    }
+
+    #[test]
+    fn packet_batch_rejects_truncated_packet_data() {
+        // Declares a three-byte packet but provides only one byte.
+        assert_eq!(
+            decode_packet_batch(&[3, 1]),
+            Err(CodecError::TruncatedPacket)
+        );
+    }
+
+    #[test]
+    fn packet_batch_rejects_packet_without_id() {
+        // One-byte packet length followed by an empty packet body.
+        assert_eq!(
+            decode_packet_batch(&[0]),
+            Err(CodecError::TruncatedVarInt)
+        );
     }
 
     #[test]
