@@ -169,13 +169,20 @@ pub fn verify_legacy_login(
             .next_key
             .as_deref()
             .is_some_and(|next| STANDARD.encode(next) == MOJANG_PUBLIC_KEY);
-    if let Some(next) = first.next_key {
-        key = next;
-    }
 
     let identity_claims = if chain.len() == 1 {
+        if first
+            .next_key
+            .as_deref()
+            .is_some_and(|next| next != key.as_slice())
+        {
+            return Err(LoginAuthError::InvalidClaims);
+        }
         first.claims
     } else {
+        if let Some(next) = first.next_key {
+            key = next;
+        }
         let second = verify_es384_jwt(&chain[1], &key, now_unix, Some("Mojang"))?;
         if let Some(next) = second.next_key {
             key = next;
@@ -292,8 +299,10 @@ mod tests {
             multiplayer_token: String::new(),
             client_data_token: client_data,
         };
-        let verified = verify_legacy_login(&request, now).unwrap();
-        assert!(!verified.xbox_authenticated);
+        assert_eq!(
+            verify_legacy_login(&request, now),
+            Err(LoginAuthError::InvalidClaims)
+        );
     }
 
     #[test]
