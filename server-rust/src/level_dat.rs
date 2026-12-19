@@ -23,6 +23,8 @@ pub enum LevelDatError {
     InvalidRootName,
     InvalidRootType,
     Nbt(NbtError),
+    Io(String),
+    PrimaryAndBackupInvalid { primary: String, backup: String },
 }
 
 impl std::fmt::Display for LevelDatError {
@@ -36,6 +38,8 @@ impl std::fmt::Display for LevelDatError {
             Self::InvalidRootName => formatter.write_str("level.dat NBT root name must be empty"),
             Self::InvalidRootType => formatter.write_str("level.dat root must be a compound"),
             Self::Nbt(error) => write!(formatter, "level.dat NBT decode failed: {error:?}"),
+            Self::Io(error) => write!(formatter, "level.dat I/O failed: {error}"),
+            Self::PrimaryAndBackupInvalid { primary, backup } => write!(formatter, "level.dat and level.dat.bak are both unreadable (primary: {primary}; backup: {backup})"),
         }
     }
 }
@@ -103,6 +107,56 @@ impl LevelDat {
         output.extend_from_slice(&payload_len.to_le_bytes());
         output.extend_from_slice(&payload);
         Ok(output)
+    }
+
+    /// Loads world metadata using Nukkit-MOT's primary-file/backup recovery order.
+    /// A valid primary file refreshes level.dat.bak; a broken primary falls back to the backup.
+    pub fn load_from_world_dir(directory: impl AsRef<std::path::Path>) -> Result<Self, LevelDatError> {
+        use std::fs;
+        let directory = directory.as_ref();
+        fs::create_dir_all(directory).map_err(|error| LevelDatError::Io(error.to_string()))?;
+
+        let primary_path = directory.join("level.dat");
+        let backup_path = directory.join("level.dat.bak");
+        let primary_result = fs::read(&primary_path)
+            .map_err(|error| LevelDatError::Io(error.to_string()))
+            .and_then(|bytes| Self::decode(&bytes));
+
+        match primary_result {
+            Ok(level) => {
+                // Nukkit-MOT keeps a readable copy before later writes can replace the primary.
+                let _ = fs::copy(&primary_path, &backup_path);
+                Ok(level)
+            }
+            Err(primary_error) => {
+                let backup_result = fs::read(&backup_path)
+                    .map_err(|error| LevelDatError::Io(error.to_string()))
+                    .and_then(|bytes| Self::decode(&bytes));
+                match backup_result {
+                    Ok(level) => Ok(level),
+                    Err(backup_error) => Err(LevelDatError::PrimaryAndBackupInvalid {
+                        primary: primary_error.to_string(),
+                        backup: backup_error.to_string(),
+                    }),
+                }
+            }
+        }
+    }
+
+    /// Writes level.dat via a sibling temporary file and atomic rename, matching Nukkit-MOT.
+    pub fn save_to_world_dir(&self, directory: impl AsRef<std::path::Path>) -> Result<(), LevelDatError> {
+        use std::fs;
+        let directory = directory.as_ref();
+        fs::create_dir_all(directory).map_err(|error| LevelDatError::Io(error.to_string()))?;
+
+        let image = self.encode()?;
+        let target = directory.join("level.dat");
+        let temporary = directory.join("level.dat.tmp");
+        fs::write(&temporary, image).map_err(|error| LevelDatError::Io(error.to_string()))?;
+        fs::rename(&temporary, &target).map_err(|error| {
+            let _ = fs::remove_file(&temporary);
+            LevelDatError::Io(error.to_string())
+        })
     }
 
     pub fn storage_version(&self) -> i32 {
@@ -205,6 +259,37 @@ mod tests {
             LevelDat::decode(&encoded),
             Err(LevelDatError::InvalidLength)
         );
+    }
+
+    #[test]
+    fn loads_primary_and_refreshes_backup() {
+        let directory = tempfile::tempdir().unwrap();
+        let original = sample().encode().unwrap();
+        std::fs::write(directory.path().join("level.dat"), &original).unwrap();
+        let loaded = LevelDat::load_from_world_dir(directory.path()).unwrap();
+        assert_eq!(loaded.get_string("LevelName"), Some("Nexora"));
+        assert_eq!(std::fs::read(directory.path().join("level.dat.bak")).unwrap(), original);
+    }
+
+    #[test]
+    fn recovers_from_backup_when_primary_is_corrupt() {
+        let directory = tempfile::tempdir().unwrap();
+        let backup = sample().encode().unwrap();
+        std::fs::write(directory.path().join("level.dat"), b"broken").unwrap();
+        std::fs::write(directory.path().join("level.dat.bak"), &backup).unwrap();
+        let loaded = LevelDat::load_from_world_dir(directory.path()).unwrap();
+        assert_eq!(loaded.get_string("LevelName"), Some("Nexora"));
+    }
+
+    #[test]
+    fn saves_through_temporary_file_and_reloads() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut level = sample();
+        level.set("SpawnX", NbtValue::Int(-48));
+        level.save_to_world_dir(directory.path()).unwrap();
+        let loaded = LevelDat::load_from_world_dir(directory.path()).unwrap();
+        assert_eq!(loaded.get_int("SpawnX"), Some(-48));
+        assert!(!directory.path().join("level.dat.tmp").exists());
     }
 
     #[test]
