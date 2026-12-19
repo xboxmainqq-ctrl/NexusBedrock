@@ -85,8 +85,7 @@ mod tests {
         let NbtValue::Compound(root) = value else {
             panic!("compound root");
         };
-        let Some((_, NbtValue::Compound(states))) =
-            root.iter().find(|(name, _)| name == "states")
+        let Some((_, NbtValue::Compound(states))) = root.iter().find(|(name, _)| name == "states")
         else {
             panic!("states compound");
         };
@@ -104,25 +103,25 @@ mod tests {
             "minecraft:connection_south",
             "minecraft:connection_west",
         ] {
-            assert!(states.iter().any(|(name, value)| name == key && *value == NbtValue::Byte(0)));
+            assert!(states
+                .iter()
+                .any(|(name, value)| name == key && *value == NbtValue::Byte(0)));
         }
     }
 
     #[test]
     fn chorus_plant_gets_six_connection_defaults() {
-        let upgraded =
-            upgrade_block_state_1_26_60(&block("minecraft:chorus_plant", Vec::new()));
+        let upgraded = upgrade_block_state_1_26_60(&block("minecraft:chorus_plant", Vec::new()));
         assert_eq!(states(&upgraded).len(), 6);
     }
 
     #[test]
     fn redstone_wire_gets_four_none_connections() {
-        let upgraded =
-            upgrade_block_state_1_26_60(&block("minecraft:redstone_wire", Vec::new()));
+        let upgraded = upgrade_block_state_1_26_60(&block("minecraft:redstone_wire", Vec::new()));
         assert_eq!(states(&upgraded).len(), 4);
-        assert!(states(&upgraded).iter().all(|(_, value)| {
-            *value == NbtValue::String("none".into())
-        }));
+        assert!(states(&upgraded)
+            .iter()
+            .all(|(_, value)| { *value == NbtValue::String("none".into()) }));
     }
 
     #[test]
