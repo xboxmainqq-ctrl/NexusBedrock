@@ -5,7 +5,10 @@
 //! by the caller; runtime IDs are never written to disk.
 
 use crate::nbt::NbtValue;
-use crate::palette::{decode_disk_storage, encode_disk_storage, PaletteError, PaletteSerializationError, PalettedStorage};
+use crate::palette::{
+    decode_disk_storage, encode_disk_storage, PaletteError, PaletteSerializationError,
+    PalettedStorage,
+};
 
 pub const CURRENT_SUBCHUNK_VERSION: u8 = 9;
 pub const MAX_SUBCHUNK_LAYERS: usize = 2;
@@ -87,7 +90,9 @@ where
             |state| runtime_for_state(layer_index, state),
         )
         .map_err(SubChunkError::PaletteDecode)?;
-        offset = offset.checked_add(consumed).ok_or(SubChunkError::Truncated)?;
+        offset = offset
+            .checked_add(consumed)
+            .ok_or(SubChunkError::Truncated)?;
         layers.push(storage);
     }
     if offset != bytes.len() {
@@ -179,7 +184,8 @@ mod tests {
                 "minecraft:stone" => Some(5),
                 _ => None,
             }
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(section_y, -7);
         assert_eq!(layers.len(), 2);
         assert_eq!(layers[0].get(23).unwrap(), 5);
