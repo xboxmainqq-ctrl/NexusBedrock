@@ -50,7 +50,8 @@ make clients attempt a connection that cannot complete.
 ## Current modules
 
 - `src/codec.rs`: unsigned VarInt, packet framing, and length-prefixed
-  packet-batch payload framing.
+  packet-batch payload framing, with 2 MiB per-packet, 8 MiB per-batch, and
+  65,536-packet defensive limits.
 - `src/compression.rs`: bounded Zlib and raw Snappy batch compression,
   including the one-byte batch algorithm header.
 - `src/network_settings.rs`: packet 143 serialization, including the
