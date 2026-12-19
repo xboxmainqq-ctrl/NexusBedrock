@@ -57,6 +57,7 @@ pub enum WorldError {
     PoisonedLock,
     InvalidStoredChunk,
     Palette(String),
+    Storage(String),
 }
 
 #[derive(Debug)]
@@ -288,6 +289,75 @@ impl World {
         Ok(snapshot)
     }
 
+    /// Loads a persisted Nukkit-MOT column and restores its block layers into this world.
+    ///
+    /// The decoded snapshot is also returned so callers can retain biome, height-map,
+    /// block-entity and actor data for later game systems.
+    pub fn load_chunk_column<F, L>(
+        &self,
+        database: &crate::bedrock_database::BedrockDatabase,
+        chunk_x: i32,
+        chunk_z: i32,
+        dimension_id: i32,
+        min_section_y: i8,
+        max_section_y: i8,
+        runtime_for_state: F,
+        runtime_for_legacy: L,
+    ) -> Result<Option<ChunkColumnSnapshot>, WorldError>
+    where
+        F: FnMut(usize, &crate::nbt::NbtValue) -> Option<u32>,
+        L: FnMut(u16, u8) -> u32,
+    {
+        let snapshot = crate::world_storage::load_chunk_column_snapshot(
+            database,
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            min_section_y,
+            max_section_y,
+            runtime_for_state,
+            runtime_for_legacy,
+        )
+        .map_err(|error| WorldError::Storage(error.to_string()))?;
+
+        if let Some(snapshot) = &snapshot {
+            self.restore_chunk_column_blocks(chunk_x, chunk_z, snapshot)?;
+        }
+        Ok(snapshot)
+    }
+
+    /// Saves the current in-memory block layers together with a column's other Nukkit data.
+    pub fn save_chunk_column<F>(
+        &self,
+        database: &crate::bedrock_database::BedrockDatabase,
+        chunk_x: i32,
+        chunk_z: i32,
+        dimension_id: i32,
+        min_section_y: i8,
+        max_section_y: i8,
+        base: &ChunkColumnSnapshot,
+        state_for_runtime: F,
+        sync: bool,
+    ) -> Result<(), WorldError>
+    where
+        F: FnMut(usize, u32) -> Option<crate::nbt::NbtValue>,
+    {
+        let snapshot =
+            self.snapshot_chunk_column(chunk_x, chunk_z, min_section_y, max_section_y, base)?;
+        crate::world_storage::save_chunk_column_snapshot(
+            database,
+            chunk_x,
+            chunk_z,
+            dimension_id,
+            min_section_y,
+            max_section_y,
+            &snapshot,
+            state_for_runtime,
+            sync,
+        )
+        .map_err(|error| WorldError::Storage(error.to_string()))
+    }
+
     pub fn get_block(&self, x: i32, y: i32, z: i32, layer: u8) -> Result<BlockState, WorldError> {
         if !(self.config.min_y..self.config.max_y).contains(&y) || layer > 1 {
             return Ok(BlockState::default());
@@ -501,6 +571,78 @@ mod tests {
             }
         );
         assert_eq!(world.chunk_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn saves_and_loads_world_blocks_through_bedrock_column_storage() {
+        use crate::chunk_state::ChunkState;
+        use crate::world_storage::ChunkColumnHeader;
+
+        let directory = tempfile::tempdir().unwrap();
+        let database =
+            crate::bedrock_database::BedrockDatabase::open_world(directory.path()).unwrap();
+        let world = World::new(WorldConfig::new("world", 9)).unwrap();
+        let block = BlockState {
+            runtime_id: 17,
+            data: 0,
+        };
+        world.set_block(-1, 64, 15, 0, block).unwrap();
+
+        let base = ChunkColumnSnapshot {
+            header: ChunkColumnHeader {
+                version: crate::chunk_state::CURRENT_LEVEL_CHUNK_VERSION,
+                state: ChunkState::Finished,
+            },
+            needs_rewrite: false,
+            subchunks: BTreeMap::new(),
+            height_map: [71; 256],
+            biomes_2d: Some([4; 256]),
+            biomes_3d: None,
+            block_entities: Vec::new(),
+            actor_records: None,
+            legacy_entities: Vec::new(),
+        };
+
+        world
+            .save_chunk_column(
+                &database,
+                -1,
+                0,
+                0,
+                -4,
+                19,
+                &base,
+                |_, runtime_id| {
+                    Some(crate::nbt::NbtValue::Compound(vec![(
+                        "runtime".into(),
+                        crate::nbt::NbtValue::Int(runtime_id as i32),
+                    )]))
+                },
+                true,
+            )
+            .unwrap();
+
+        let loaded_world = World::new(WorldConfig::new("loaded", 9)).unwrap();
+        let loaded = loaded_world
+            .load_chunk_column(
+                &database,
+                -1,
+                0,
+                0,
+                -4,
+                19,
+                |_, state| match state {
+                    crate::nbt::NbtValue::Compound(_) => Some(17),
+                    _ => None,
+                },
+                |_, _| 0,
+            )
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(loaded_world.get_block(-1, 64, 15, 0).unwrap(), block);
+        assert_eq!(loaded.height_map, [71; 256]);
+        assert_eq!(loaded.biomes_2d, Some([4; 256]));
     }
 
     #[test]
