@@ -283,7 +283,6 @@ pub enum PaletteSerializationError {
     Nbt(crate::nbt::NbtError),
 }
 
-
 /// Nukkit-MOT's runtime palette storage used by DATA_3D biome sections.
 /// Unlike sub-chunk disk palettes, this stores palette entries as little-endian u32 IDs.
 pub fn encode_runtime_storage(storage: &PalettedStorage) -> Vec<u8> {
@@ -318,18 +317,29 @@ pub fn decode_runtime_storage(bytes: &[u8]) -> Result<(PalettedStorage, usize), 
     };
     let word_count = version.words_for(SECTION_BLOCK_COUNT);
     let words_end = 1usize
-        .checked_add(word_count.checked_mul(4).ok_or(PaletteError::InvalidWordCount)?)
+        .checked_add(
+            word_count
+                .checked_mul(4)
+                .ok_or(PaletteError::InvalidWordCount)?,
+        )
         .ok_or(PaletteError::InvalidWordCount)?;
     let mut words = Vec::with_capacity(word_count);
-    for chunk in bytes.get(1..words_end).ok_or(PaletteError::Truncated)?.chunks_exact(4) {
+    for chunk in bytes
+        .get(1..words_end)
+        .ok_or(PaletteError::Truncated)?
+        .chunks_exact(4)
+    {
         words.push(u32::from_le_bytes(chunk.try_into().unwrap()));
     }
     let (palette_len, mut offset) = if version == BitArrayVersion::V0 {
         (1usize, words_end)
     } else {
         let count = u32::from_le_bytes(
-            bytes.get(words_end..words_end + 4).ok_or(PaletteError::Truncated)?
-                .try_into().unwrap(),
+            bytes
+                .get(words_end..words_end + 4)
+                .ok_or(PaletteError::Truncated)?
+                .try_into()
+                .unwrap(),
         ) as usize;
         (count, words_end + 4)
     };
@@ -337,9 +347,15 @@ pub fn decode_runtime_storage(bytes: &[u8]) -> Result<(PalettedStorage, usize), 
         return Err(PaletteError::InvalidPaletteLength);
     }
     let palette_end = offset
-        .checked_add(palette_len.checked_mul(4).ok_or(PaletteError::InvalidPaletteLength)?)
+        .checked_add(
+            palette_len
+                .checked_mul(4)
+                .ok_or(PaletteError::InvalidPaletteLength)?,
+        )
         .ok_or(PaletteError::InvalidPaletteLength)?;
-    let palette_bytes = bytes.get(offset..palette_end).ok_or(PaletteError::Truncated)?;
+    let palette_bytes = bytes
+        .get(offset..palette_end)
+        .ok_or(PaletteError::Truncated)?;
     let palette = palette_bytes
         .chunks_exact(4)
         .map(|entry| u32::from_le_bytes(entry.try_into().unwrap()))
