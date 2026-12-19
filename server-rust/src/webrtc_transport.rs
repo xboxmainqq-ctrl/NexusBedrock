@@ -134,7 +134,7 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
 /// validated by label and their NetherNet framing is decoded. This function
 /// does not accept an SDP offer or authenticate a Minecraft client.
 pub async fn build_peer_connection(
-) -> Result<(impl PeerConnection, Arc<Notify>), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<(Arc<dyn PeerConnection>, Arc<Notify>), Box<dyn std::error::Error + Send + Sync>> {
     let configuration = RTCConfigurationBuilder::default()
         .with_bundle_policy(RTCBundlePolicy::MaxBundle)
         .build();
@@ -149,7 +149,7 @@ pub async fn build_peer_connection(
         .build()
         .await?;
 
-    Ok((peer, gathering_complete))
+    Ok((Arc::new(peer), gathering_complete))
 }
 
 /// Authenticate a NetherNet offer, negotiate a WebRTC answer, wait for complete
@@ -158,7 +158,7 @@ pub async fn build_peer_connection(
 /// The caller must provide JWKS fetched from the configured trusted Minecraft
 /// authorization service. No token-provided key URL is ever followed.
 pub async fn create_authenticated_answer(
-    peer: &impl PeerConnection,
+    peer: &(impl PeerConnection + ?Sized),
     gathering_complete: &Notify,
     offer_sdp: &str,
     server_identity: &ServerIdentity,
