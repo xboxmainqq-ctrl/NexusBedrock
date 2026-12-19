@@ -1208,6 +1208,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn saves_and_loads_nukkit_chunk_metadata_atomically() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
