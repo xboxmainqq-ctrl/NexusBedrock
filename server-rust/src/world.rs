@@ -134,6 +134,30 @@ impl World {
             .len())
     }
 
+    /// Returns the coordinates of currently loaded chunk columns in stable order.
+    pub fn loaded_chunk_coordinates(&self) -> Result<Vec<(i32, i32)>, WorldError> {
+        let chunks = self.chunks.read().map_err(|_| WorldError::PoisonedLock)?;
+        let mut coordinates: Vec<_> = chunks.keys().copied().collect();
+        coordinates.sort_unstable();
+        Ok(coordinates)
+    }
+
+    /// Removes a loaded chunk from the world's active cache without creating it.
+    ///
+    /// The returned shared chunk handle lets the caller finish persistence or other
+    /// unload work before dropping the final reference.
+    pub fn unload_chunk(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+    ) -> Result<Option<Arc<RwLock<Chunk>>>, WorldError> {
+        Ok(self
+            .chunks
+            .write()
+            .map_err(|_| WorldError::PoisonedLock)?
+            .remove(&(chunk_x, chunk_z)))
+    }
+
     /// Restores the block layers from a decoded Nukkit-MOT persistence snapshot.
     ///
     /// Block palette runtime IDs are copied into the in-memory chunk; biome, height-map,
@@ -379,6 +403,39 @@ mod tests {
         assert_eq!(manager.world_count().unwrap(), 1);
         manager.unload_world("world").unwrap();
         assert_eq!(manager.world_count().unwrap(), 0);
+    }
+
+    #[test]
+    fn unloads_only_loaded_chunks_and_returns_the_chunk_handle() {
+        let world = World::new(WorldConfig::new("world", 9)).unwrap();
+        assert!(world.unload_chunk(4, -2).unwrap().is_none());
+
+        world
+            .set_block(
+                65,
+                70,
+                -31,
+                0,
+                BlockState {
+                    runtime_id: 12,
+                    data: 0,
+                },
+            )
+            .unwrap();
+        assert_eq!(world.loaded_chunk_coordinates().unwrap(), vec![(4, -2)]);
+
+        let unloaded = world.unload_chunk(4, -2).unwrap().unwrap();
+        assert_eq!(
+            unloaded.read().unwrap().get_block(LocalBlockPos {
+                x: 1,
+                y: 70,
+                z: 1,
+                layer: 0,
+            }).runtime_id,
+            12
+        );
+        assert_eq!(world.chunk_count().unwrap(), 0);
+        assert!(world.get_chunk(4, -2).unwrap().is_none());
     }
 
     #[test]
