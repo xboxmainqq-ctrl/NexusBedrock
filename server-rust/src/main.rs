@@ -3,6 +3,7 @@
 mod auth;
 mod bedrock_database;
 mod chunk;
+mod chunk_section;
 mod codec;
 mod compression;
 mod level_dat;
