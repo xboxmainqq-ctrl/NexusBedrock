@@ -3,6 +3,7 @@
 mod codec;
 mod compression;
 mod nethernet;
+mod network_settings;
 mod server;
 mod status;
 
