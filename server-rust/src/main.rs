@@ -18,6 +18,7 @@ mod server_identity;
 mod sessions;
 mod signaling;
 mod status;
+mod subchunk;
 mod webrtc_transport;
 mod world;
 
