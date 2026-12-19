@@ -67,11 +67,14 @@ make clients attempt a connection that cannot complete.
 - `src/nethernet.rs`: one-byte NetherNet data-channel frame encoding/decoding
   and reliable-channel fragment reassembly with size and ordering checks.
 - `src/server.rs`: target version/protocol constants and process startup.
+- `src/server_identity.rs`: persistent PKCS#8 P-384 operator key loading and self-signed ES384 JWT / detached SDP fingerprint assertions. The private key must be provisioned outside Git.
 - `docs/NETHERNET.md`: verified transport flow, identity requirements, and implementation gates.
 
-These modules do not yet implement compression negotiation with a connected
-client, encryption, login packets, NetherNet HTTP signaling, authenticated
-sessions, worlds, or gameplay. The WebRTC module only constructs a peer object.
+The operator-identity signing primitive is implemented and tested, but it is
+not yet connected to an SDP answer. These modules do not yet implement
+compression negotiation with a connected client, encryption, login packets,
+NetherNet HTTP signaling, authenticated sessions, worlds, or gameplay. The
+WebRTC module only constructs a peer object.
 
 ## Roadmap
 
