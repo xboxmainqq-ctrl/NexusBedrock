@@ -75,6 +75,26 @@ impl Chunk {
         self.blocks.len()
     }
 
+    /// Replaces all stored blocks atomically after validating every local position.
+    ///
+    /// Air entries are omitted from the sparse map, matching normal chunk writes.
+    pub fn replace_blocks<I>(&mut self, blocks: I) -> bool
+    where
+        I: IntoIterator<Item = (LocalBlockPos, BlockState)>,
+    {
+        let mut replacement = HashMap::new();
+        for (pos, state) in blocks {
+            if !self.contains(pos) {
+                return false;
+            }
+            if state != BlockState::default() {
+                replacement.insert(pos, state);
+            }
+        }
+        self.blocks = replacement;
+        true
+    }
+
     fn contains(&self, pos: LocalBlockPos) -> bool {
         i32::from(pos.x) < CHUNK_WIDTH
             && i32::from(pos.z) < CHUNK_WIDTH
@@ -106,6 +126,33 @@ mod tests {
         assert_eq!(chunk.non_air_block_count(), 1);
         assert!(chunk.set_block(pos, BlockState::default()));
         assert_eq!(chunk.non_air_block_count(), 0);
+    }
+
+    #[test]
+    fn replaces_all_blocks_atomically_and_omits_air() {
+        let mut chunk = Chunk::new(0, 0, -64, 320);
+        let first = LocalBlockPos {
+            x: 1,
+            y: 64,
+            z: 2,
+            layer: 0,
+        };
+        let second = LocalBlockPos {
+            x: 3,
+            y: 65,
+            z: 4,
+            layer: 1,
+        };
+        assert!(chunk.replace_blocks([
+            (first, BlockState { runtime_id: 7, data: 0 }),
+            (second, BlockState::default()),
+        ]));
+        assert_eq!(chunk.get_block(first).runtime_id, 7);
+        assert_eq!(chunk.non_air_block_count(), 1);
+
+        let invalid = LocalBlockPos { x: 16, y: 64, z: 0, layer: 0 };
+        assert!(!chunk.replace_blocks([(invalid, BlockState { runtime_id: 2, data: 0 })]));
+        assert_eq!(chunk.get_block(first).runtime_id, 7);
     }
 
     #[test]
