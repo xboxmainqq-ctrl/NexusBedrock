@@ -31,15 +31,15 @@ pub fn upgrade_block_state_1_26_60(state: &NbtValue) -> NbtValue {
         return state.clone();
     };
 
-    let properties: &[(&str, NbtValue)] = match name {
-        "minecraft:fire" => &[
+    let properties: Vec<(&str, NbtValue)> = match name {
+        "minecraft:fire" => vec![
             ("minecraft:connection_up", NbtValue::Byte(0)),
             ("minecraft:connection_north", NbtValue::Byte(0)),
             ("minecraft:connection_east", NbtValue::Byte(0)),
             ("minecraft:connection_south", NbtValue::Byte(0)),
             ("minecraft:connection_west", NbtValue::Byte(0)),
         ],
-        "minecraft:chorus_plant" => &[
+        "minecraft:chorus_plant" => vec![
             ("minecraft:connection_up", NbtValue::Byte(0)),
             ("minecraft:connection_down", NbtValue::Byte(0)),
             ("minecraft:connection_north", NbtValue::Byte(0)),
@@ -47,7 +47,7 @@ pub fn upgrade_block_state_1_26_60(state: &NbtValue) -> NbtValue {
             ("minecraft:connection_south", NbtValue::Byte(0)),
             ("minecraft:connection_west", NbtValue::Byte(0)),
         ],
-        "minecraft:redstone_wire" => &[
+        "minecraft:redstone_wire" => vec![
             ("redstone_north", NbtValue::String("none".into())),
             ("redstone_east", NbtValue::String("none".into())),
             ("redstone_south", NbtValue::String("none".into())),
@@ -64,7 +64,7 @@ pub fn upgrade_block_state_1_26_60(state: &NbtValue) -> NbtValue {
         return state.clone();
     };
     for (key, value) in properties {
-        add_if_missing(states, key, value.clone());
+        add_if_missing(states, key, value);
     }
     NbtValue::Compound(upgraded)
 }
