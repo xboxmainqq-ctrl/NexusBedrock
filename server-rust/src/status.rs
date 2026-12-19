@@ -162,6 +162,28 @@ fn write_response(
 mod tests {
     use super::*;
 
+    fn send_request(path: &str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            handle_connection(stream).unwrap();
+        });
+
+        let mut client = TcpStream::connect(address).unwrap();
+        write!(
+            client,
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        )
+        .unwrap();
+
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        server.join().unwrap();
+        response
+    }
+
     #[test]
     fn status_json_is_explicit_about_missing_transport() {
         let body = status_json();
@@ -170,5 +192,18 @@ mod tests {
         assert!(body.contains("\"acceptsGameClients\":false"));
         assert!(body.contains("\"version\":\"1.26.60\""));
         assert!(body.contains("\"protocol\":2225"));
+    }
+
+    #[test]
+    fn health_endpoint_returns_ok() {
+        let response = send_request("/health");
+        assert!(response.starts_with("HTTP/1.1 200 OK"));
+        assert!(response.ends_with(r#"{"ok":true}"#));
+    }
+
+    #[test]
+    fn join_endpoint_is_not_advertised_before_webrtc_exists() {
+        let response = send_request("/v1/join");
+        assert!(response.starts_with("HTTP/1.1 404 Not Found"));
     }
 }
