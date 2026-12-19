@@ -1482,7 +1482,7 @@ mod tests {
             subchunks,
             height_map,
             biomes_2d: None,
-            biomes_3d: Some(vec![biome.clone(), biome]),
+            biomes_3d: Some(vec![biome.clone(), biome.clone()]),
             block_entities: block_entities.clone(),
             actor_records: Some(vec![actor.clone()]),
             legacy_entities: Vec::new(),
