@@ -17,7 +17,7 @@ use webrtc::peer_connection::{
 use crate::auth::verify_client_identity;
 use crate::codec::{decode_packet_batch, encode_packet_batch};
 use crate::compression::{decode_batch, encode_batch_with_algorithm, BatchCompressionAlgorithm};
-use crate::login::decode_login_packet;
+use crate::login::{decode_login_packet, parse_connection_request};
 use crate::nethernet::{decode_unreliable, ReliableReassembler};
 use crate::network_settings::{NetworkSettings, NetworkSettingsRequest};
 use crate::sdp::{inspect_sdp, parse_client_identity};
@@ -167,7 +167,20 @@ impl PeerConnectionEventHandler for NexoraPeerEvents {
                                                     }
                                                     match decode_login_packet(&packet) {
                                                         Ok(login) if login.client_protocol_version == TARGET_PROTOCOL_VERSION => {
-                                                            println!("NetherNet: bounded Login envelope received; identity authentication is not yet implemented");
+                                                            match parse_connection_request(&login.connection_request) {
+                                                                Ok(request) => {
+                                                                    println!(
+                                                                        "NetherNet: Login request parsed ({} certificate entries, authentication type {}); JWT verification is still pending",
+                                                                        request.certificate_chain.len(),
+                                                                        request.authentication_type
+                                                                    );
+                                                                }
+                                                                Err(error) => {
+                                                                    eprintln!("NetherNet: invalid Login connection request: {error}");
+                                                                    let _ = channel.close().await;
+                                                                    return;
+                                                                }
+                                                            }
                                                         }
                                                         Ok(login) => {
                                                             eprintln!("NetherNet: Login protocol {} does not match server protocol {}", login.client_protocol_version, TARGET_PROTOCOL_VERSION);
