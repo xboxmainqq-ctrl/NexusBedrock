@@ -86,10 +86,8 @@ pub fn prepare_entity_for_save(
         Some((most_significant, least_significant)) => {
             if least_significant != 0 {
                 least_significant
-            } else if most_significant != 0 {
-                most_significant
             } else {
-                1
+                most_significant
             }
         }
         None => entity_id,
