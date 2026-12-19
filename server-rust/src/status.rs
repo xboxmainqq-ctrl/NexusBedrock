@@ -12,8 +12,8 @@ use crate::server::{TARGET_GAME_VERSION, TARGET_PROTOCOL_VERSION};
 const MAX_HEADER_BYTES: usize = 8 * 1024;
 
 pub fn run() -> io::Result<()> {
-    let address = std::env::var("NEXORA_STATUS_ADDR")
-        .unwrap_or_else(|_| "127.0.0.1:19133".to_string());
+    let address =
+        std::env::var("NEXORA_STATUS_ADDR").unwrap_or_else(|_| "127.0.0.1:19133".to_string());
     let address: SocketAddr = address.parse().map_err(|error| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -58,8 +58,7 @@ fn handle_connection(mut stream: TcpStream) -> io::Result<()> {
         }
     }
 
-    if request.len() >= MAX_HEADER_BYTES
-        && !request.windows(4).any(|window| window == b"\r\n\r\n")
+    if request.len() >= MAX_HEADER_BYTES && !request.windows(4).any(|window| window == b"\r\n\r\n")
     {
         return write_response(
             &mut stream,
@@ -112,9 +111,7 @@ fn handle_connection(mut stream: TcpStream) -> io::Result<()> {
     }
 
     match path {
-        "/health" => {
-            write_response(&mut stream, "200 OK", "application/json", r#"{"ok":true}"#)
-        }
+        "/health" => write_response(&mut stream, "200 OK", "application/json", r#"{"ok":true}"#),
         "/status" => {
             let body = status_json();
             write_response(&mut stream, "200 OK", "application/json", &body)
@@ -139,8 +136,7 @@ fn status_json() -> String {
             "\"acceptsGameClients\":false",
             "}}"
         ),
-        TARGET_GAME_VERSION,
-        TARGET_PROTOCOL_VERSION
+        TARGET_GAME_VERSION, TARGET_PROTOCOL_VERSION
     )
 }
 
