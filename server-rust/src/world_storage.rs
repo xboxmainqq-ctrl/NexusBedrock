@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, HashSet};
 pub enum WorldStorageError {
     InvalidData2dLength(usize),
     InvalidData3dLength(usize),
+    UnsupportedChunkVersion(u8),
     InvalidSectionRange { min: i8, max: i8 },
     SectionOutsideDimension(i8),
     InvalidBiomeSectionCount { expected: usize, actual: usize },
@@ -42,6 +43,9 @@ impl std::fmt::Display for WorldStorageError {
             }
             Self::InvalidData3dLength(length) => {
                 write!(formatter, "invalid DATA_3D length: {length}")
+            }
+            Self::UnsupportedChunkVersion(version) => {
+                write!(formatter, "unsupported Nukkit chunk version: {version}")
             }
             Self::InvalidSectionRange { min, max } => {
                 write!(formatter, "invalid sub-chunk section range: {min}..={max}")
@@ -263,6 +267,9 @@ where
     let Some(header) = load_chunk_column_header(database, chunk_x, chunk_z, dimension_id)? else {
         return Ok(None);
     };
+    if header.version < 3 || header.version > CURRENT_LEVEL_CHUNK_VERSION {
+        return Err(WorldStorageError::UnsupportedChunkVersion(header.version));
+    }
 
     let section_count = (i16::from(max_section_y) - i16::from(min_section_y) + 1) as usize;
     let mut subchunks = BTreeMap::new();
@@ -1588,4 +1595,29 @@ mod tests {
             }])
         );
     }
+    #[test]
+    fn chunk_column_loader_rejects_versions_without_a_nukkit_serializer() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        save_chunk_metadata(&database, -1, 2, 0, ChunkState::Finished, true)
+            .expect("save metadata");
+        database
+            .put(&chunk_key(-1, 2, BedrockKeyType::Version), &[2], true)
+            .unwrap();
+
+        assert!(matches!(
+            load_chunk_column_snapshot(
+                &database,
+                -1,
+                2,
+                0,
+                -4,
+                19,
+                |_, _| Some(0),
+                |_, _| 0,
+            ),
+            Err(WorldStorageError::UnsupportedChunkVersion(2))
+        ));
+    }
+
 }
