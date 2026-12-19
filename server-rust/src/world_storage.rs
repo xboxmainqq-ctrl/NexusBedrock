@@ -1,5 +1,6 @@
 //! Connects the Bedrock sub-chunk codec to native LevelDB keys and values.
 
+use bedrock_leveldb::WriteBatch;
 use crate::bedrock_database::{BedrockDatabase, StorageError};
 use crate::chunk_state::{
     deserialize_finalization_state, serialize_finalization_state, ChunkState, ChunkStateError,
@@ -8,7 +9,6 @@ use crate::chunk_state::{
 use crate::leveldb::{
     chunk_key, dimension_chunk_key, dimension_sub_chunk_key, sub_chunk_key, BedrockKeyType,
 };
-use bedrock_leveldb::WriteBatch;
 use crate::nbt::NbtValue;
 use crate::palette::PalettedStorage;
 use crate::subchunk::{
