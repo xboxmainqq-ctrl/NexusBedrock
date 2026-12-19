@@ -107,6 +107,7 @@ are still not implemented.
   not configured.
 - `src/bedrock_database.rs`: native LevelDB world database open/read/write,
   atomic batches, deletion, and flush operations.
+- `src/chunk_section.rs`: Nukkit-MOT-style 16×16×16 section storage with two block layers and matching cell order.
 - `src/level_dat.rs`: Nukkit-MOT-compatible level.dat header and little-endian
   NBT metadata codec, preserving unknown world fields.
 - `src/subchunk.rs`: version-9 Bedrock sub-chunk envelope and persistent
