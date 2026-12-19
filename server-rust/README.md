@@ -56,8 +56,10 @@ make clients attempt a connection that cannot complete.
 - `src/network_settings.rs`: packet 143 serialization, including the
   1.26.60 uint16 compression algorithm values.
 - `src/webrtc_transport.rs`: WebRTC peer builder plus handlers for the two
-  NetherNet data channels. It validates channel labels and decodes reliable /
-  unreliable framing, but does not yet accept SDP offers or dispatch Bedrock packets.
+  NetherNet data channels. It validates channel labels, decodes reliable /
+  unreliable framing, decompresses batches, and parses packet boundaries.
+  It does not yet accept SDP offers, authenticate clients, or implement login
+  and gameplay packet handlers.
 - `src/status.rs`: bounded, localhost-by-default HTTP health and status
   endpoints. It does not expose a game listener.
 - `src/nethernet.rs`: one-byte NetherNet data-channel frame encoding/decoding
