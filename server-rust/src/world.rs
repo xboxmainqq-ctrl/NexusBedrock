@@ -148,7 +148,11 @@ impl World {
         let mut blocks = Vec::new();
 
         for (section_y, layers) in &snapshot.subchunks {
-            if layers.len() > 2 {
+            let section_min_y = i32::from(*section_y) * 16;
+            if layers.len() != 2
+                || section_min_y < self.config.min_y
+                || section_min_y + 16 > self.config.max_y
+            {
                 return Err(WorldError::InvalidStoredChunk);
             }
             for (layer_index, storage) in layers.iter().enumerate() {
@@ -241,6 +245,25 @@ impl World {
         }
         Ok(sections)
     }
+
+    /// Combines current in-memory block layers with the non-block data from a loaded column.
+    ///
+    /// Height maps, biome palettes, block entities, actors and chunk metadata are retained
+    /// from the supplied snapshot; only the sub-chunk block palettes are refreshed.
+    pub fn snapshot_chunk_column(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        min_section_y: i8,
+        max_section_y: i8,
+        base: &ChunkColumnSnapshot,
+    ) -> Result<ChunkColumnSnapshot, WorldError> {
+        let mut snapshot = base.clone();
+        snapshot.subchunks =
+            self.snapshot_chunk_subchunks(chunk_x, chunk_z, min_section_y, max_section_y)?;
+        Ok(snapshot)
+    }
+
     pub fn get_block(&self, x: i32, y: i32, z: i32, layer: u8) -> Result<BlockState, WorldError> {
         if !(self.config.min_y..self.config.max_y).contains(&y) || layer > 1 {
             return Ok(BlockState::default());
@@ -421,6 +444,89 @@ mod tests {
             }
         );
         assert_eq!(world.chunk_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn rejects_invalid_empty_section_before_replacing_existing_blocks() {
+        use crate::chunk_state::ChunkState;
+
+        let world = World::new(WorldConfig::new("world", 9)).unwrap();
+        let existing = BlockState {
+            runtime_id: 3,
+            data: 0,
+        };
+        world.set_block(0, 64, 0, 0, existing).unwrap();
+
+        let mut subchunks = std::collections::BTreeMap::new();
+        subchunks.insert(20, vec![PalettedStorage::new(0), PalettedStorage::new(0)]);
+        let snapshot = ChunkColumnSnapshot {
+            header: crate::world_storage::ChunkColumnHeader {
+                version: 42,
+                state: ChunkState::Finished,
+            },
+            needs_rewrite: false,
+            subchunks,
+            height_map: [0; 256],
+            biomes_2d: None,
+            biomes_3d: None,
+            block_entities: Vec::new(),
+            actor_records: None,
+            legacy_entities: Vec::new(),
+        };
+
+        assert_eq!(
+            world.restore_chunk_column_blocks(0, 0, &snapshot),
+            Err(WorldError::InvalidStoredChunk)
+        );
+        assert_eq!(world.get_block(0, 64, 0, 0).unwrap(), existing);
+    }
+
+    #[test]
+    fn chunk_snapshot_refreshes_blocks_and_preserves_non_block_data() {
+        use crate::chunk_state::ChunkState;
+
+        let world = World::new(WorldConfig::new("world", 9)).unwrap();
+        world
+            .set_block(
+                1,
+                64,
+                2,
+                0,
+                BlockState {
+                    runtime_id: 17,
+                    data: 0,
+                },
+            )
+            .unwrap();
+        let mut base = ChunkColumnSnapshot {
+            header: crate::world_storage::ChunkColumnHeader {
+                version: 42,
+                state: ChunkState::Populated,
+            },
+            needs_rewrite: false,
+            subchunks: BTreeMap::new(),
+            height_map: [23; 256],
+            biomes_2d: Some([4; 256]),
+            biomes_3d: None,
+            block_entities: vec![crate::nbt::NbtValue::Compound(vec![(
+                "id".into(),
+                crate::nbt::NbtValue::String("Chest".into()),
+            )])],
+            actor_records: None,
+            legacy_entities: Vec::new(),
+        };
+        base.subchunks.insert(0, vec![PalettedStorage::new(99)]);
+
+        let snapshot = world
+            .snapshot_chunk_column(0, 0, -4, 19, &base)
+            .unwrap();
+
+        assert_eq!(snapshot.subchunks[&4][0].get((1 << 8) | (2 << 4)).unwrap(), 17);
+        assert_eq!(snapshot.subchunks[&4][1].get(0).unwrap(), 0);
+        assert_eq!(snapshot.height_map, [23; 256]);
+        assert_eq!(snapshot.biomes_2d, Some([4; 256]));
+        assert_eq!(snapshot.block_entities, base.block_entities);
+        assert_eq!(snapshot.header, base.header);
     }
 
     #[test]
