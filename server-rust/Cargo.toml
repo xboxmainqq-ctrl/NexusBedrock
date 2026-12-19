@@ -7,3 +7,4 @@ license = "MIT"
 
 [dependencies]
 flate2 = "1.1"
+snap = "1.1"
