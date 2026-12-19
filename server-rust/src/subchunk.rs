@@ -90,12 +90,14 @@ mod tests {
         Some(NbtValue::Compound(vec![
             (
                 "name".into(),
-                NbtValue::String(if runtime_id == 0 {
-                    "minecraft:air"
-                } else {
-                    "minecraft:stone"
-                }
-                .into()),
+                NbtValue::String(
+                    if runtime_id == 0 {
+                        "minecraft:air"
+                    } else {
+                        "minecraft:stone"
+                    }
+                    .into(),
+                ),
             ),
             ("states".into(), NbtValue::Compound(vec![])),
             ("version".into(), NbtValue::Int(18168865)),
