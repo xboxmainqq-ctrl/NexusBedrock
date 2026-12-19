@@ -21,7 +21,11 @@ pub struct BlockUpdateScheduler {
 
 impl BlockUpdateScheduler {
     pub fn new(current_tick: i64) -> Self {
-        Self { last_tick: current_tick, next_sequence: 0, buckets: BTreeMap::new() }
+        Self {
+            last_tick: current_tick,
+            next_sequence: 0,
+            buckets: BTreeMap::new(),
+        }
     }
 
     /// Schedules an entry at an absolute world tick. Like Nukkit-MOT, updates
@@ -31,7 +35,11 @@ impl BlockUpdateScheduler {
             return false;
         }
         let tick = absolute_tick.max(self.last_tick.saturating_add(1));
-        let queued = QueuedTick { tick, sequence: self.next_sequence, entry };
+        let queued = QueuedTick {
+            tick,
+            sequence: self.next_sequence,
+            entry,
+        };
         self.next_sequence = self.next_sequence.wrapping_add(1);
         self.buckets.entry(tick).or_default().push(queued);
         true
@@ -44,13 +52,19 @@ impl BlockUpdateScheduler {
     }
 
     pub fn contains(&self, entry: &PendingBlockTick) -> bool {
-        self.buckets.values().flatten().any(|queued| same_identity(&queued.entry, entry))
+        self.buckets
+            .values()
+            .flatten()
+            .any(|queued| same_identity(&queued.entry, entry))
     }
 
     pub fn cancel(&mut self, entry: &PendingBlockTick) -> bool {
         let mut removed = false;
         self.buckets.retain(|_, bucket| {
-            if let Some(index) = bucket.iter().position(|queued| same_identity(&queued.entry, entry)) {
+            if let Some(index) = bucket
+                .iter()
+                .position(|queued| same_identity(&queued.entry, entry))
+            {
                 bucket.remove(index);
                 removed = true;
             }
@@ -70,7 +84,11 @@ impl BlockUpdateScheduler {
     /// Returns due work in tick-bucket order. Nukkit-MOT stores each bucket in a concurrent
     /// hash set, so priority is persisted but does not define a guaranteed execution order.
     pub fn drain_due(&mut self, current_tick: i64) -> Vec<PendingBlockTick> {
-        let due_keys: Vec<i64> = self.buckets.range(..=current_tick).map(|(tick, _)| *tick).collect();
+        let due_keys: Vec<i64> = self
+            .buckets
+            .range(..=current_tick)
+            .map(|(tick, _)| *tick)
+            .collect();
         let mut due = Vec::new();
         for tick in due_keys {
             if let Some(mut bucket) = self.buckets.remove(&tick) {
@@ -87,21 +105,33 @@ impl BlockUpdateScheduler {
         let max_x = min_x + 18;
         let min_z = (chunk_z << 4) - 2;
         let max_z = min_z + 18;
-        let mut result: Vec<&QueuedTick> = self.buckets.values().flatten()
-            .filter(|queued| queued.entry.x >= min_x && queued.entry.x < max_x
-                && queued.entry.z >= min_z && queued.entry.z < max_z)
+        let mut result: Vec<&QueuedTick> = self
+            .buckets
+            .values()
+            .flatten()
+            .filter(|queued| {
+                queued.entry.x >= min_x
+                    && queued.entry.x < max_x
+                    && queued.entry.z >= min_z
+                    && queued.entry.z < max_z
+            })
             .collect();
         result.sort_by_key(|queued| (queued.tick, queued.sequence));
-        result.into_iter().map(|queued| {
-            let mut entry = queued.entry.clone();
-            entry.delay = queued.tick.saturating_sub(self.last_tick) as i32;
-            entry
-        }).collect()
+        result
+            .into_iter()
+            .map(|queued| {
+                let mut entry = queued.entry.clone();
+                entry.delay = queued.tick.saturating_sub(self.last_tick) as i32;
+                entry
+            })
+            .collect()
     }
 }
 
 fn same_identity(left: &PendingBlockTick, right: &PendingBlockTick) -> bool {
-    left.x == right.x && left.y == right.y && left.z == right.z
+    left.x == right.x
+        && left.y == right.y
+        && left.z == right.z
         && left.block_state == right.block_state
         && left.legacy_tile_id == right.legacy_tile_id
 }
@@ -113,8 +143,15 @@ mod tests {
 
     fn tick(x: i32, delay: i32, priority: i32) -> PendingBlockTick {
         PendingBlockTick {
-            x, y: 64, z: 0, delay, priority,
-            block_state: Some(NbtValue::Compound(vec![("name".into(), NbtValue::String("minecraft:fire".into()))])),
+            x,
+            y: 64,
+            z: 0,
+            delay,
+            priority,
+            block_state: Some(NbtValue::Compound(vec![(
+                "name".into(),
+                NbtValue::String("minecraft:fire".into()),
+            )])),
             legacy_tile_id: None,
         }
     }
