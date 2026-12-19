@@ -4,6 +4,7 @@ mod auth;
 mod bedrock_database;
 mod block_state_updater;
 mod block_ticks;
+mod block_update_scheduler;
 mod chunk;
 mod chunk_section;
 mod chunk_state;
