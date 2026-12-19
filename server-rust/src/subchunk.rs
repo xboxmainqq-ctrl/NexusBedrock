@@ -281,11 +281,9 @@ where
             if layer_count == 0 || layer_count > MAX_SUBCHUNK_LAYERS {
                 return Err(SubChunkError::InvalidLayerCount);
             }
-            let section_y = if has_section_y {
-                payload[1] as i8
-            } else {
-                fallback_section_y
-            };
+            // Nukkit-MOT's V9 serializer reads this byte but deliberately ignores it;
+            // the subchunk key supplies the authoritative section Y.
+            let section_y = fallback_section_y;
             let mut offset = header_len;
             let mut layers = Vec::with_capacity(layer_count.max(2));
             for layer_index in 0..layer_count {
