@@ -1684,6 +1684,43 @@ mod tests {
     }
 
     #[test]
+    fn legacy_extra_blocks_use_pre_v3_coordinate_packing() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        save_chunk_metadata(&database, 8, -4, 0, ChunkState::Finished, true).unwrap();
+        let version_key = chunk_key(8, -4, BedrockKeyType::Version);
+        database.put(&version_key, &[2], true).unwrap();
+        let layers = vec![PalettedStorage::new(0), PalettedStorage::new(0)];
+        save_subchunk(&database, 8, -4, 0, 0, &layers, |_, id| state(id), true).unwrap();
+
+        let packed_position = (2 << 11) | (3 << 7) | 4;
+        let mut extra = Vec::new();
+        extra.extend_from_slice(&1i32.to_le_bytes());
+        extra.extend_from_slice(&packed_position.to_le_bytes());
+        extra.extend_from_slice(&(5u16 | (3u16 << 8)).to_le_bytes());
+        let extra_key = chunk_key(8, -4, BedrockKeyType::BlockExtraData);
+        database.put(&extra_key, &extra, true).unwrap();
+
+        let snapshot = load_chunk_column_snapshot(
+            &database,
+            8,
+            -4,
+            0,
+            0,
+            0,
+            |_, _| Some(0),
+            |id, data| u32::from(id) * 16 + u32::from(data),
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(
+            snapshot.subchunks[&0][1].get(2 * 256 + 3 * 16 + 4).unwrap(),
+            83
+        );
+    }
+
+    #[test]
     fn raw_subchunk_reader_preserves_unknown_value_bytes() {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
