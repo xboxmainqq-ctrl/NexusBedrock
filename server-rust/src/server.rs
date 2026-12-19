@@ -11,10 +11,7 @@ pub async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         "Target: Minecraft Bedrock {TARGET_GAME_VERSION} (protocol {TARGET_PROTOCOL_VERSION})"
     );
 
-    if crate::signaling::run().await? {
-        println!("NetherNet signaling is active; Bedrock login/gameplay are not implemented yet.");
-        std::future::pending::<()>().await;
-    } else {
+    if !crate::signaling::run().await? {
         println!("Status: diagnostic HTTP endpoint only; game connections are not enabled.");
         tokio::task::spawn_blocking(crate::status::run).await??;
     }
