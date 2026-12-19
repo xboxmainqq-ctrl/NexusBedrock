@@ -5,6 +5,54 @@ use crate::compression::{self, BatchCompressionAlgorithm, CompressionError};
 
 pub const NETWORK_SETTINGS_PACKET_ID: u32 = 143;
 
+pub const REQUEST_NETWORK_SETTINGS_PACKET_ID: u32 = 193;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetworkSettingsRequest {
+    pub client_protocol_version: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkSettingsRequestError {
+    WrongPacketId,
+    InvalidPayloadLength,
+}
+
+impl std::fmt::Display for NetworkSettingsRequestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::WrongPacketId => write!(f, "expected RequestNetworkSettings packet (ID 193)"),
+            Self::InvalidPayloadLength => {
+                write!(f, "RequestNetworkSettings payload must be exactly 4 bytes")
+            }
+        }
+    }
+}
+
+impl std::error::Error for NetworkSettingsRequestError {}
+
+impl NetworkSettingsRequest {
+    /// Decode the initial client packet. The protocol version is a big-endian
+    /// signed 32-bit integer and no additional fields are permitted.
+    pub fn decode(packet: &Packet) -> Result<Self, NetworkSettingsRequestError> {
+        if packet.id != REQUEST_NETWORK_SETTINGS_PACKET_ID {
+            return Err(NetworkSettingsRequestError::WrongPacketId);
+        }
+        let version: [u8; 4] = packet
+            .payload
+            .as_slice()
+            .try_into()
+            .map_err(|_| NetworkSettingsRequestError::InvalidPayloadLength)?;
+        Ok(Self {
+            client_protocol_version: i32::from_be_bytes(version),
+        })
+    }
+
+    pub fn is_compatible_with(self, expected_protocol: i32) -> bool {
+        self.client_protocol_version == expected_protocol
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub enum NetworkCompressionAlgorithm {
@@ -69,6 +117,37 @@ impl NetworkSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn decodes_initial_request_network_settings_packet() {
+        let request = NetworkSettingsRequest::decode(&Packet {
+            id: REQUEST_NETWORK_SETTINGS_PACKET_ID,
+            payload: 2225i32.to_be_bytes().to_vec(),
+        })
+        .unwrap();
+        assert_eq!(request.client_protocol_version, 2225);
+        assert!(request.is_compatible_with(2225));
+        assert!(!request.is_compatible_with(2259));
+    }
+
+    #[test]
+    fn rejects_request_network_settings_with_wrong_size_or_id() {
+        assert_eq!(
+            NetworkSettingsRequest::decode(&Packet {
+                id: REQUEST_NETWORK_SETTINGS_PACKET_ID,
+                payload: vec![0, 0, 8],
+            }),
+            Err(NetworkSettingsRequestError::InvalidPayloadLength)
+        );
+        assert_eq!(
+            NetworkSettingsRequest::decode(&Packet {
+                id: NETWORK_SETTINGS_PACKET_ID,
+                payload: vec![0; 4],
+            }),
+            Err(NetworkSettingsRequestError::WrongPacketId)
+        );
+    }
 
     #[test]
     fn default_settings_encode_expected_packet_fields() {
