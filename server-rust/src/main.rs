@@ -6,6 +6,7 @@ mod chunk;
 mod compression;
 mod login;
 mod login_auth;
+mod leveldb;
 mod nethernet;
 mod network_settings;
 mod sdp;
