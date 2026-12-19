@@ -14,7 +14,7 @@ use crate::subchunk::{
     decode_subchunk_v9, decode_subchunk_v9_header, encode_subchunk_v9, SubChunkError,
 };
 use bedrock_leveldb::WriteBatch;
-use bytes::Bytes;
+use bytes::Bytes;\nuse std::collections::HashSet;
 
 #[derive(Debug)]
 pub enum WorldStorageError {
@@ -442,6 +442,95 @@ pub fn save_legacy_entities(
     }
     database.put(&key, &value, sync)?;
     Ok(())
+}
+
+/// One opaque modern Bedrock actor record. Raw NBT is preserved byte-for-byte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActorRecord {
+    pub storage_key: [u8; 8],
+    pub raw_nbt: Vec<u8>,
+}
+
+/// Reads the modern per-chunk actor digest and its referenced actor NBT records.
+/// The digest is a sequence of 8-byte big-endian storage IDs.
+pub fn load_actor_records(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+) -> Result<Option<Vec<ActorRecord>>, WorldStorageError> {
+    let digest_key = actor_digest_key(chunk_x, chunk_z, dimension_id);
+    let Some(digest) = database.get(&digest_key)? else {
+        return Ok(None);
+    };
+    if digest.len() % 8 != 0 {
+        return Err(WorldStorageError::Nbt(format!(
+            "invalid actor digest length: {}", digest.len()
+        )));
+    }
+    let mut records = Vec::with_capacity(digest.len() / 8);
+    for bytes in digest.chunks_exact(8) {
+        let storage_key: [u8; 8] = bytes.try_into().expect("eight-byte digest item");
+        if let Some(raw_nbt) = database.get(&actor_record_key(&storage_key))? {
+            records.push(ActorRecord { storage_key, raw_nbt: raw_nbt.to_vec() });
+        }
+    }
+    Ok(Some(records))
+}
+
+/// Saves modern actor records and the chunk digest in one LevelDB batch.
+/// Stale records referenced by the previous digest are deleted atomically.
+pub fn save_actor_records(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    records: &[ActorRecord],
+    sync: bool,
+) -> Result<(), WorldStorageError> {
+    let digest_key = actor_digest_key(chunk_x, chunk_z, dimension_id);
+    let old_digest = database.get(&digest_key)?;
+    let mut retained = HashSet::with_capacity(records.len());
+    let mut digest = Vec::with_capacity(records.len() * 8);
+    let mut batch = WriteBatch::new();
+
+    for record in records {
+        if !retained.insert(record.storage_key) {
+            continue;
+        }
+        digest.extend_from_slice(&record.storage_key);
+        batch.put(
+            Bytes::from(actor_record_key(&record.storage_key)),
+            Bytes::copy_from_slice(&record.raw_nbt),
+        );
+    }
+
+    if digest.is_empty() {
+        batch.delete(Bytes::from(digest_key));
+    } else {
+        batch.put(Bytes::from(digest_key), Bytes::from(digest));
+    }
+
+    if let Some(old_digest) = old_digest {
+        if old_digest.len() % 8 != 0 {
+            return Err(WorldStorageError::Nbt(format!(
+                "invalid previous actor digest length: {}", old_digest.len()
+            )));
+        }
+        for bytes in old_digest.chunks_exact(8) {
+            let key: [u8; 8] = bytes.try_into().expect("eight-byte digest item");
+            if !retained.contains(&key) {
+                batch.delete(Bytes::from(actor_record_key(&key)));
+            }
+        }
+    }
+    database.write_batch(batch, sync)?;
+    Ok(())
+}
+
+/// Nukkit-MOT derives the modern actor storage key from the entity UniqueID.
+pub fn actor_key_from_unique_id(unique_entity_id: i64) -> [u8; 8] {
+    actor_storage_key(unique_entity_id)
 }
 
 /// Persists one sub-chunk in the selected Bedrock dimension.
