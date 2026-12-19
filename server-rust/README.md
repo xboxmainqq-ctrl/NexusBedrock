@@ -53,6 +53,7 @@ make clients attempt a connection that cannot complete.
 - `src/status.rs`: bounded, localhost-by-default HTTP health and status
   endpoints. It does not expose a game listener.
 - `src/server.rs`: target version/protocol constants and process startup.
+- `docs/NETHERNET.md`: verified transport flow, identity requirements, and implementation gates.
 
 The packet-batch helpers operate on an already decompressed payload. They do
 not implement compression, encryption, login packets, WebRTC, signaling,
