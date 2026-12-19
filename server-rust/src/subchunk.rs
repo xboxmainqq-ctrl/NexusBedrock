@@ -242,9 +242,8 @@ where
             let (storage, consumed) =
                 decode_disk_storage(payload, |state| runtime_for_state(0, state))
                     .map_err(SubChunkError::PaletteDecode)?;
-            if consumed != payload.len() {
-                return Err(SubChunkError::TrailingBytes);
-            }
+            // Nukkit-MOT reads the palette and leaves any remaining bytes untouched.
+            let _ = consumed;
             Ok((fallback_section_y, vec![storage, PalettedStorage::new(0)]))
         }
         0 | 2..=7 => {
@@ -297,9 +296,7 @@ where
                     .ok_or(SubChunkError::Truncated)?;
                 layers.push(storage);
             }
-            if offset != payload.len() {
-                return Err(SubChunkError::TrailingBytes);
-            }
+            // The Nukkit-MOT V8/V9 readers do not require the buffer to be exhausted.
             while layers.len() < 2 {
                 layers.push(PalettedStorage::new(0));
             }
@@ -370,6 +367,22 @@ mod compatibility_tests {
         )
         .unwrap();
         assert_eq!(layers.len(), 2);
+    }
+
+    #[test]
+    fn palette_versions_ignore_trailing_bytes_like_nukkit() {
+        let disk = encode_disk_storage(&PalettedStorage::new(0), state).unwrap();
+        for version in [1, 8, 9] {
+            let mut bytes = vec![version];
+            if version == 8 {
+                bytes.push(1);
+            } else if version == 9 {
+                bytes.extend_from_slice(&[1, 0]);
+            }
+            bytes.extend_from_slice(&disk);
+            bytes.extend_from_slice(&[0xaa, 0xbb]);
+            assert!(decode_subchunk_compatible(&bytes, 0, |_, _| Some(0), |_, _| 0).is_ok());
+        }
     }
 
     #[test]
