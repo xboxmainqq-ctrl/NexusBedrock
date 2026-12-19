@@ -21,8 +21,12 @@ pub enum SubChunkError {
 impl std::fmt::Display for SubChunkError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidLayerCount => formatter.write_str("sub-chunk must contain one or two layers"),
-            Self::InvalidVersion(version) => write!(formatter, "unsupported sub-chunk version {version}"),
+            Self::InvalidLayerCount => {
+                formatter.write_str("sub-chunk must contain one or two layers")
+            }
+            Self::InvalidVersion(version) => {
+                write!(formatter, "unsupported sub-chunk version {version}")
+            },
             Self::Truncated => formatter.write_str("sub-chunk value is truncated"),
             Self::Palette(error) => write!(formatter, "palette serialization failed: {error:?}"),
         }
