@@ -8,6 +8,7 @@ mod leveldb;
 mod login;
 mod login_auth;
 mod nethernet;
+mod palette;
 mod network_settings;
 mod sdp;
 mod server;
