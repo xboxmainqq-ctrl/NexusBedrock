@@ -276,6 +276,65 @@ pub fn save_block_entities(
     Ok(())
 }
 
+
+/// Loads legacy Nukkit entity NBT records from the ENTITIES chunk key.
+/// Current actor-digest storage is a separate format and is not decoded here yet.
+pub fn load_legacy_entities(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+) -> Result<Vec<NbtValue>, WorldStorageError> {
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::Entities).to_vec()
+    } else {
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Entities).to_vec()
+    };
+    let Some(value) = database.get(&key)? else {
+        return Ok(Vec::new());
+    };
+    let mut entities = Vec::new();
+    let mut offset = 0;
+    while offset < value.len() {
+        let (_, entity, consumed) = crate::nbt::decode_root_prefix(&value[offset..])
+            .map_err(|error| WorldStorageError::Nbt(format!("{error:?}")))?;
+        if consumed == 0 {
+            return Err(WorldStorageError::Nbt("zero-length entity NBT record".into()));
+        }
+        entities.push(entity);
+        offset += consumed;
+    }
+    Ok(entities)
+}
+
+/// Writes legacy concatenated entity NBT records. New actor-record storage remains separate.
+pub fn save_legacy_entities(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    entities: &[NbtValue],
+    sync: bool,
+) -> Result<(), WorldStorageError> {
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::Entities).to_vec()
+    } else {
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::Entities).to_vec()
+    };
+    if entities.is_empty() {
+        database.delete(&key, sync)?;
+        return Ok(());
+    }
+    let mut value = Vec::new();
+    for entity in entities {
+        let encoded = crate::nbt::encode_root("", entity)
+            .map_err(|error| WorldStorageError::Nbt(format!("{error:?}")))?;
+        value.extend_from_slice(&encoded);
+    }
+    database.put(&key, &value, sync)?;
+    Ok(())
+}
+
 /// Persists one sub-chunk in the selected Bedrock dimension.
 pub fn save_subchunk<F>(
     database: &BedrockDatabase,
@@ -494,6 +553,23 @@ mod tests {
             .expect("save dimension block entities");
         assert_eq!(load_block_entities(&database, 3, 4, 1).unwrap(), entities);
         assert!(load_block_entities(&database, 3, 4, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn legacy_entities_roundtrip_using_nukkit_entity_key() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let entities = vec![NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String("minecraft:pig".into())),
+            ("Pos".into(), NbtValue::List(vec![
+                NbtValue::Double(1.0),
+                NbtValue::Double(64.0),
+                NbtValue::Double(-2.0),
+            ])),
+        ])];
+        save_legacy_entities(&database, -2, 4, 0, &entities, true)
+            .expect("save legacy entities");
+        assert_eq!(load_legacy_entities(&database, -2, 4, 0).unwrap(), entities);
     }
 
     #[test]
