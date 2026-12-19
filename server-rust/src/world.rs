@@ -330,7 +330,6 @@ mod tests {
     #[test]
     fn restores_block_palettes_from_a_persisted_chunk_snapshot() {
         use crate::chunk_state::ChunkState;
-        use crate::leveldb::BedrockKeyType;
         use crate::palette::PalettedStorage;
 
         let world = World::new(WorldConfig::new("world", 9)).unwrap();
