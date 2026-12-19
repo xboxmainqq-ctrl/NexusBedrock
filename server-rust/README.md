@@ -55,6 +55,8 @@ make clients attempt a connection that cannot complete.
   including the one-byte batch algorithm header.
 - `src/network_settings.rs`: packet 143 serialization, including the
   1.26.60 uint16 compression algorithm values.
+- `src/webrtc_transport.rs`: compiled WebRTC peer-connection builder. It is
+  not wired to HTTP signaling and does not yet accept client offers.
 - `src/status.rs`: bounded, localhost-by-default HTTP health and status
   endpoints. It does not expose a game listener.
 - `src/nethernet.rs`: one-byte NetherNet data-channel frame encoding/decoding
@@ -62,9 +64,9 @@ make clients attempt a connection that cannot complete.
 - `src/server.rs`: target version/protocol constants and process startup.
 - `docs/NETHERNET.md`: verified transport flow, identity requirements, and implementation gates.
 
-These modules do not implement compression negotiation with a connected
-client, encryption, login packets, WebRTC, signaling, authenticated sessions,
-worlds, or gameplay.
+These modules do not yet implement compression negotiation with a connected
+client, encryption, login packets, NetherNet HTTP signaling, authenticated
+sessions, worlds, or gameplay. The WebRTC module only constructs a peer object.
 
 ## Roadmap
 
