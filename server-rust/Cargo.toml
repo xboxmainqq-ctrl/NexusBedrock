@@ -6,3 +6,4 @@ description = "Independent Minecraft Bedrock server implementation in Rust"
 license = "MIT"
 
 [dependencies]
+flate2 = "1.1"
