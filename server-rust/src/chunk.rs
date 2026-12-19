@@ -75,6 +75,11 @@ impl Chunk {
         self.blocks.len()
     }
 
+    /// Iterates the non-air block states stored in this chunk.
+    pub fn iter_blocks(&self) -> impl Iterator<Item = (LocalBlockPos, BlockState)> + '_ {
+        self.blocks.iter().map(|(pos, state)| (*pos, *state))
+    }
+
     /// Replaces all stored blocks atomically after validating every local position.
     ///
     /// Air entries are omitted from the sparse map, matching normal chunk writes.
