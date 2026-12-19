@@ -22,6 +22,7 @@ pub enum WorldStorageError {
     Database(StorageError),
     SubChunk(SubChunkError),
     ChunkState(ChunkStateError),
+    Nbt(String),
 }
 
 impl std::fmt::Display for WorldStorageError {
@@ -33,6 +34,7 @@ impl std::fmt::Display for WorldStorageError {
             },
             Self::SubChunk(error) => write!(formatter, "sub-chunk error: {error}"),
             Self::ChunkState(error) => write!(formatter, "chunk state error: {error}"),
+            Self::Nbt(error) => write!(formatter, "block entity NBT error: {error}"),
         }
     }
 }
@@ -206,6 +208,67 @@ pub fn load_chunk_data2d(
     let mut biome_ids = [0u8; 256];
     biome_ids.copy_from_slice(&value[512..]);
     Ok(Some((height_map, biome_ids)))
+}
+
+
+/// Loads the concatenated little-endian NBT compounds stored under Nukkit's BLOCK_ENTITIES key.
+pub fn load_block_entities(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+) -> Result<Vec<NbtValue>, WorldStorageError> {
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockEntities).to_vec()
+    } else {
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::BlockEntities)
+            .to_vec()
+    };
+    let Some(value) = database.get(&key)? else {
+        return Ok(Vec::new());
+    };
+    let mut entities = Vec::new();
+    let mut offset = 0;
+    while offset < value.len() {
+        let (_, entity, consumed) = crate::nbt::decode_root_prefix(&value[offset..])
+            .map_err(|error| WorldStorageError::Nbt(format!("{error:?}")))?;
+        if consumed == 0 {
+            return Err(WorldStorageError::Nbt("zero-length NBT record".into()));
+        }
+        entities.push(entity);
+        offset += consumed;
+    }
+    Ok(entities)
+}
+
+/// Saves block entities as consecutive little-endian named-root NBT compounds, matching Nukkit-MOT.
+pub fn save_block_entities(
+    database: &BedrockDatabase,
+    chunk_x: i32,
+    chunk_z: i32,
+    dimension_id: i32,
+    entities: &[NbtValue],
+    sync: bool,
+) -> Result<(), WorldStorageError> {
+    let key = if dimension_id == 0 {
+        chunk_key(chunk_x, chunk_z, BedrockKeyType::BlockEntities).to_vec()
+    } else {
+        dimension_chunk_key(chunk_x, chunk_z, dimension_id, BedrockKeyType::BlockEntities)
+            .to_vec()
+    };
+    if entities.is_empty() {
+        database.delete(&key, sync)?;
+        return Ok(());
+    }
+
+    let mut value = Vec::new();
+    for entity in entities {
+        let encoded = crate::nbt::encode_root("", entity)
+            .map_err(|error| WorldStorageError::Nbt(format!("{error:?}")))?;
+        value.extend_from_slice(&encoded);
+    }
+    database.put(&key, &value, sync)?;
+    Ok(())
 }
 
 /// Persists one sub-chunk in the selected Bedrock dimension.
@@ -390,6 +453,46 @@ mod tests {
         let directory = tempfile::tempdir().expect("temporary world");
         let database = BedrockDatabase::open_world(directory.path()).expect("open database");
         assert!(load_chunk_data2d(&database, 0, 0, 0).unwrap().is_none());
+    }
+
+    #[test]
+    fn block_entities_roundtrip_as_concatenated_little_endian_nbt() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let entities = vec![
+            NbtValue::Compound(vec![
+                ("id".into(), NbtValue::String("Chest".into())),
+                ("x".into(), NbtValue::Int(-4)),
+                ("y".into(), NbtValue::Int(64)),
+                ("z".into(), NbtValue::Int(9)),
+            ]),
+            NbtValue::Compound(vec![
+                ("id".into(), NbtValue::String("Sign".into())),
+                ("x".into(), NbtValue::Int(1)),
+            ]),
+        ];
+        save_block_entities(&database, -1, 2, 0, &entities, true)
+            .expect("save block entities");
+        assert_eq!(
+            load_block_entities(&database, -1, 2, 0).unwrap(),
+            entities
+        );
+        save_block_entities(&database, -1, 2, 0, &[], true).expect("delete block entities");
+        assert!(load_block_entities(&database, -1, 2, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn block_entities_use_dimension_specific_keys() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let entities = vec![NbtValue::Compound(vec![(
+            "id".into(),
+            NbtValue::String("Test".into()),
+        )])];
+        save_block_entities(&database, 3, 4, 1, &entities, true)
+            .expect("save dimension block entities");
+        assert_eq!(load_block_entities(&database, 3, 4, 1).unwrap(), entities);
+        assert!(load_block_entities(&database, 3, 4, 0).unwrap().is_empty());
     }
 
     #[test]
