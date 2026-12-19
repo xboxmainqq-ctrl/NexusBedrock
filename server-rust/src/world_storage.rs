@@ -1450,4 +1450,108 @@ mod tests {
         assert_eq!(column.biomes_2d, None);
         assert_eq!(column.biomes_3d, Some(vec![biome_3d]));
     }
+    #[test]
+    fn saves_chunk_column_snapshot_atomically_and_loads_it_back() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+
+        let mut blocks = PalettedStorage::new(0);
+        blocks.set(29, 1).unwrap();
+        let biome = PalettedStorage::new(4);
+        let actor = ActorRecord {
+            storage_key: actor_key_from_unique_id(345),
+            raw_nbt: vec![10, 0, 0, 0, 77],
+        };
+        let block_entities = vec![NbtValue::Compound(vec![
+            ("id".into(), NbtValue::String("Chest".into())),
+            ("x".into(), NbtValue::Int(4)),
+        ])];
+        let mut height_map = [0u16; 256];
+        height_map[12] = 93;
+
+        let mut subchunks = BTreeMap::new();
+        subchunks.insert(-1, vec![blocks]);
+        let snapshot = ChunkColumnSnapshot {
+            header: ChunkColumnHeader {
+                version: CURRENT_LEVEL_CHUNK_VERSION,
+                state: ChunkState::Finished,
+            },
+            needs_rewrite: false,
+            subchunks,
+            height_map,
+            biomes_2d: None,
+            biomes_3d: Some(vec![biome.clone(), biome]),
+            block_entities: block_entities.clone(),
+            actor_records: Some(vec![actor.clone()]),
+            legacy_entities: Vec::new(),
+        };
+
+        save_chunk_column_snapshot(
+            &database,
+            -6,
+            9,
+            0,
+            -1,
+            0,
+            &snapshot,
+            |_, runtime_id| state(runtime_id),
+            true,
+        )
+        .expect("save whole column in batch");
+
+        let loaded = load_chunk_column_snapshot(
+            &database,
+            -6,
+            9,
+            0,
+            -1,
+            0,
+            |_, _| Some(1),
+            |id, data| u32::from(id) * 16 + u32::from(data),
+        )
+        .expect("load saved column")
+        .expect("saved column exists");
+
+        assert_eq!(loaded.header.version, CURRENT_LEVEL_CHUNK_VERSION);
+        assert_eq!(loaded.header.state, ChunkState::Finished);
+        assert!(!loaded.needs_rewrite);
+        assert_eq!(loaded.subchunks[&-1][0].get(29).unwrap(), 1);
+        assert_eq!(loaded.height_map, height_map);
+        assert_eq!(loaded.biomes_2d, None);
+        assert_eq!(loaded.biomes_3d, Some(vec![biome.clone(), biome]));
+        assert_eq!(loaded.block_entities, block_entities);
+        assert_eq!(loaded.actor_records, Some(vec![actor]));
+        assert!(loaded.legacy_entities.is_empty());
+    }
+
+    #[test]
+    fn snapshot_save_rejects_sections_outside_dimension_before_writing() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        let mut subchunks = BTreeMap::new();
+        subchunks.insert(2, vec![PalettedStorage::new(0)]);
+        let snapshot = ChunkColumnSnapshot {
+            header: ChunkColumnHeader {
+                version: CURRENT_LEVEL_CHUNK_VERSION,
+                state: ChunkState::Finished,
+            },
+            needs_rewrite: false,
+            subchunks,
+            height_map: [0; 256],
+            biomes_2d: Some([0; 256]),
+            biomes_3d: None,
+            block_entities: Vec::new(),
+            actor_records: None,
+            legacy_entities: Vec::new(),
+        };
+
+        assert!(matches!(
+            save_chunk_column_snapshot(
+                &database, 1, 2, 0, -1, 1, &snapshot, |_, id| state(id), true
+            ),
+            Err(WorldStorageError::SectionOutsideDimension(2))
+        ));
+        assert_eq!(load_chunk_column_header(&database, 1, 2, 0).unwrap(), None);
+    }
+
 }
