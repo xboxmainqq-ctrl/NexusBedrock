@@ -1,8 +1,6 @@
 //! NexoraRust — an independent Bedrock server implementation.
-//!
-//! This is the initial project scaffold. It does not yet accept Minecraft
-//! clients; transport and Bedrock protocol support will be implemented next.
 
+mod codec;
 mod server;
 
 fn main() {
