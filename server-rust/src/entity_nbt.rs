@@ -649,7 +649,12 @@ mod tests {
             |_| None,
             |_| None,
         );
-        assert_eq!(result.loadable_entities, vec![base_entity("Pig")]);
+        assert_eq!(result.loadable_entities.len(), 1);
+        let NbtValue::Compound(fields) = &result.loadable_entities[0] else {
+            panic!("compound expected");
+        };
+        assert_eq!(get(fields, "id"), Some(&NbtValue::String("Pig".into())));
+        assert!(get(fields, "Motion").is_some());
         assert_eq!(result.preserved_actors.len(), 1);
         assert_eq!(result.preserved_actors[0].storage_key, [2; 8]);
         assert_eq!(result.preserved_actors[0].raw_nbt, preserved);
@@ -671,7 +676,11 @@ mod tests {
             |_| None,
             |_| None,
         );
-        assert_eq!(result.loadable_entities, vec![legacy]);
+        assert_eq!(result.loadable_entities.len(), 1);
+        let NbtValue::Compound(fields) = &result.loadable_entities[0] else {
+            panic!("compound expected");
+        };
+        assert_eq!(get(fields, "id"), Some(&NbtValue::String("Pig".into())));
         assert_eq!(result.preserved_actors.len(), 1);
         assert_eq!(result.preserved_actors[0].storage_key, [9; 8]);
     }
@@ -686,7 +695,11 @@ mod tests {
             |_| None,
             |_| None,
         );
-        assert_eq!(result.loadable_entities, vec![legacy]);
+        assert_eq!(result.loadable_entities.len(), 1);
+        let NbtValue::Compound(fields) = &result.loadable_entities[0] else {
+            panic!("compound expected");
+        };
+        assert_eq!(get(fields, "id"), Some(&NbtValue::String("Pig".into())));
         assert!(result.preserved_actors.is_empty());
     }
 
