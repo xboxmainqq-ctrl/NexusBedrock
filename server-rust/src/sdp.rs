@@ -40,6 +40,38 @@ impl fmt::Display for SdpError {
 
 impl std::error::Error for SdpError {}
 
+/// Build the canonical JSON payload required by NetherNet's detached JWS.
+pub fn canonical_fingerprint_payload(fingerprints: &[Fingerprint]) -> Result<String, SdpError> {
+    if fingerprints.is_empty() || fingerprints.len() > MAX_FINGERPRINTS {
+        return Err(SdpError::InvalidFingerprint);
+    }
+
+    let mut json = String::from("{\"fingerprint\":[");
+    for (index, fingerprint) in fingerprints.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        let algorithm = fingerprint.algorithm.to_ascii_lowercase();
+        let digest = fingerprint.digest.to_ascii_uppercase();
+        if algorithm.is_empty()
+            || !algorithm.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            || digest.is_empty()
+            || !digest
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() || byte == b':')
+        {
+            return Err(SdpError::InvalidFingerprint);
+        }
+        json.push_str("{\"algorithm\":\"");
+        json.push_str(&algorithm);
+        json.push_str("\",\"digest\":\"");
+        json.push_str(&digest);
+        json.push_str("\"}");
+    }
+    json.push_str("]}");
+    Ok(json)
+}
+
 /// Parse the identity and fingerprint attributes without trusting either one.
 /// The identity line is removed from the SDP passed to the WebRTC library.
 pub fn inspect_sdp(input: &[u8]) -> Result<ParsedSdp, SdpError> {
@@ -123,6 +155,26 @@ mod tests {
         assert_eq!(parsed.fingerprints[0].digest, "AA:BB:01");
         assert!(!parsed.without_identity.contains("a=identity:"));
         assert!(parsed.without_identity.contains("a=fingerprint:"));
+    }
+
+    #[test]
+    fn fingerprint_payload_uses_canonical_json() {
+        let fingerprints = vec![Fingerprint {
+            algorithm: "SHA-256".to_owned(),
+            digest: "aa:bb:01".to_owned(),
+        }];
+        assert_eq!(
+            canonical_fingerprint_payload(&fingerprints).unwrap(),
+            r#"{"fingerprint":[{"algorithm":"sha-256","digest":"AA:BB:01"}]}"#
+        );
+    }
+
+    #[test]
+    fn rejects_empty_fingerprint_payload() {
+        assert_eq!(
+            canonical_fingerprint_payload(&[]),
+            Err(SdpError::InvalidFingerprint)
+        );
     }
 
     #[test]
