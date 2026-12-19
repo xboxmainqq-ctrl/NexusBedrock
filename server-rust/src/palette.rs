@@ -437,7 +437,9 @@ where
         if !name.is_empty() || !matches!(state, crate::nbt::NbtValue::Compound(_)) {
             return Err(PaletteError::InvalidPaletteLength);
         }
-        let runtime_id = runtime_for_state(&state).ok_or(PaletteError::InvalidPaletteIndex)?;
+        let upgraded = crate::block_state_updater::upgrade_block_state_1_26_60(&state);
+        let runtime_id =
+            runtime_for_state(&upgraded).ok_or(PaletteError::InvalidPaletteIndex)?;
         palette.push(runtime_id);
         offset = offset
             .checked_add(consumed)
