@@ -435,6 +435,7 @@ where
             previous = Some(storage);
         }
         batch.put(Bytes::from(data_3d_key), Bytes::from(value));
+        batch.delete(Bytes::from(data_2d_key));
     } else {
         let mut value = Vec::with_capacity(768);
         for height in &snapshot.height_map {
@@ -446,6 +447,7 @@ where
             value.extend_from_slice(&[0; 256]);
         }
         batch.put(Bytes::from(data_2d_key), Bytes::from(value));
+        batch.delete(Bytes::from(data_3d_key));
     }
 
     if snapshot.block_entities.is_empty() {
@@ -1597,6 +1599,62 @@ mod tests {
             load_legacy_entities(&database, -3, 5, 0).unwrap(),
             vec![legacy]
         );
+    }
+
+    #[test]
+    fn saving_data2d_replaces_stale_data3d_record() {
+        let directory = tempfile::tempdir().expect("temporary world");
+        let database = BedrockDatabase::open_world(directory.path()).expect("open database");
+        save_chunk_metadata(&database, 3, 7, 0, ChunkState::Finished, true).unwrap();
+
+        let old_biome = PalettedStorage::new(8);
+        save_chunk_data3d(&database, 3, 7, 0, &[99; 256], &[old_biome], true).unwrap();
+
+        let mut height_map = [0u16; 256];
+        height_map[0] = 17;
+        let snapshot = ChunkColumnSnapshot {
+            header: ChunkColumnHeader {
+                version: CURRENT_LEVEL_CHUNK_VERSION,
+                state: ChunkState::Finished,
+            },
+            needs_rewrite: false,
+            subchunks: BTreeMap::new(),
+            height_map,
+            biomes_2d: Some([5; 256]),
+            biomes_3d: None,
+            block_entities: Vec::new(),
+            actor_records: Some(Vec::new()),
+            legacy_entities: Vec::new(),
+        };
+
+        save_chunk_column_snapshot(
+            &database,
+            3,
+            7,
+            0,
+            -4,
+            19,
+            &snapshot,
+            |_, _| None,
+            true,
+        )
+        .unwrap();
+
+        let loaded = load_chunk_column_snapshot(
+            &database,
+            3,
+            7,
+            0,
+            -4,
+            19,
+            |_, _| None,
+            |_, _| 0,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(loaded.height_map, height_map);
+        assert_eq!(loaded.biomes_2d, Some([5; 256]));
+        assert!(loaded.biomes_3d.is_none());
     }
 
     #[test]
