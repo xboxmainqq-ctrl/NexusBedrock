@@ -11,6 +11,8 @@ pub enum CodecError {
     PayloadTooLarge,
     TruncatedPacket,
     PacketTooLarge,
+    BatchTooLarge,
+    TooManyPackets,
 }
 
 impl std::fmt::Display for CodecError {
@@ -21,6 +23,8 @@ impl std::fmt::Display for CodecError {
             Self::PayloadTooLarge => write!(f, "packet payload is too large"),
             Self::TruncatedPacket => write!(f, "packet batch ends in the middle of a packet"),
             Self::PacketTooLarge => write!(f, "packet exceeds the configured size limit"),
+            Self::BatchTooLarge => write!(f, "packet batch exceeds the 8 MiB limit"),
+            Self::TooManyPackets => write!(f, "packet batch contains too many packets"),
         }
     }
 }
@@ -85,6 +89,10 @@ impl Packet {
 
 /// Maximum decoded packet size accepted by the batch framing helpers (2 MiB).
 pub const MAX_PACKET_SIZE: usize = 2 * 1024 * 1024;
+/// Maximum encoded packet-batch size (matches the transport decompression cap).
+pub const MAX_PACKET_BATCH_SIZE: usize = 8 * 1024 * 1024;
+/// Defensive cap on packet count to avoid pathological tiny-packet allocations.
+pub const MAX_PACKETS_PER_BATCH: usize = 65_536;
 
 /// Encode packets into the length-prefixed payload used inside a Bedrock batch.
 ///
@@ -98,7 +106,17 @@ pub fn encode_packet_batch(packets: &[Packet]) -> Result<Vec<u8>, CodecError> {
         if encoded.len() > MAX_PACKET_SIZE {
             return Err(CodecError::PacketTooLarge);
         }
-        encode_var_u32(encoded.len() as u32, &mut output);
+        let mut length_prefix = Vec::with_capacity(5);
+        encode_var_u32(encoded.len() as u32, &mut length_prefix);
+        let new_len = output
+            .len()
+            .checked_add(length_prefix.len())
+            .and_then(|len| len.checked_add(encoded.len()))
+            .ok_or(CodecError::BatchTooLarge)?;
+        if new_len > MAX_PACKET_BATCH_SIZE {
+            return Err(CodecError::BatchTooLarge);
+        }
+        output.extend_from_slice(&length_prefix);
         output.extend_from_slice(&encoded);
     }
 
@@ -107,10 +125,17 @@ pub fn encode_packet_batch(packets: &[Packet]) -> Result<Vec<u8>, CodecError> {
 
 /// Decode a decompressed batch payload into individual Bedrock packets.
 pub fn decode_packet_batch(input: &[u8]) -> Result<Vec<Packet>, CodecError> {
+    if input.len() > MAX_PACKET_BATCH_SIZE {
+        return Err(CodecError::BatchTooLarge);
+    }
+
     let mut packets = Vec::new();
     let mut offset = 0;
 
     while offset < input.len() {
+        if packets.len() >= MAX_PACKETS_PER_BATCH {
+            return Err(CodecError::TooManyPackets);
+        }
         let (packet_len, prefix_len) = decode_var_u32(&input[offset..])?;
         offset += prefix_len;
 
@@ -179,6 +204,24 @@ mod tests {
     fn packet_batch_rejects_packet_without_id() {
         // One-byte packet length followed by an empty packet body.
         assert_eq!(decode_packet_batch(&[0]), Err(CodecError::TruncatedVarInt));
+    }
+
+    #[test]
+    fn packet_batch_rejects_input_over_batch_limit() {
+        assert_eq!(
+            decode_packet_batch(&vec![0; MAX_PACKET_BATCH_SIZE + 1]),
+            Err(CodecError::BatchTooLarge)
+        );
+    }
+
+    #[test]
+    fn packet_batch_rejects_too_many_tiny_packets() {
+        // Each packet has a one-byte length prefix and a one-byte packet ID.
+        let mut input = Vec::with_capacity(MAX_PACKETS_PER_BATCH * 2 + 2);
+        for _ in 0..=MAX_PACKETS_PER_BATCH {
+            input.extend_from_slice(&[1, 0]);
+        }
+        assert_eq!(decode_packet_batch(&input), Err(CodecError::TooManyPackets));
     }
 
     #[test]
