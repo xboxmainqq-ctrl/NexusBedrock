@@ -489,7 +489,7 @@ mod tests {
         });
         let mut client = TcpStream::connect(address).await.unwrap();
         client
-            .write_all(b"POST /v1/join/id HTTP/1.1\r\nContent-Type: application/sdp\r\nContent-Length: 4\r\n\r\noffer")
+            .write_all(b"POST /v1/join/id HTTP/1.1\r\nContent-Type: application/sdp\r\nContent-Length: 5\r\n\r\noffer")
             .await
             .unwrap();
         let request = server.await.unwrap();
