@@ -222,8 +222,9 @@ mod tests {
 
 /// Decodes the legacy sub-chunk versions supported by Nukkit-MOT.
 ///
-/// Versions 1 and 8 store persistent block-state palettes; versions 2 through 7
-/// store the pre-palette block ID and metadata arrays. Version 9 embeds section Y.
+/// Version 1 stores a persistent block-state palette; versions 0 and 2 through 7
+/// store the pre-palette block ID and metadata arrays. Version 8 adds palettes, and
+/// version 9 also embeds section Y.
 pub fn decode_subchunk_compatible<F, L>(
     bytes: &[u8],
     fallback_section_y: i8,
@@ -246,7 +247,7 @@ where
             }
             Ok((fallback_section_y, vec![storage, PalettedStorage::new(0)]))
         }
-        2..=7 => {
+        0 | 2..=7 => {
             if payload.len() < 6144 {
                 return Err(SubChunkError::Truncated);
             }
@@ -267,11 +268,7 @@ where
                     )
                     .map_err(|_| SubChunkError::InvalidLayerCount)?;
             }
-            // Nukkit-MOT skips one optional 4096-byte legacy light payload.
-            let remaining = payload.len() - 6144;
-            if remaining != 0 && remaining != 4096 {
-                return Err(SubChunkError::TrailingBytes);
-            }
+            // Nukkit-MOT skips 4096 light bytes when present and ignores any remainder.
             Ok((fallback_section_y, vec![storage, PalettedStorage::new(0)]))
         }
         8 | 9 => {
@@ -321,36 +318,61 @@ mod compatibility_tests {
 
     fn state(runtime_id: u32) -> Option<NbtValue> {
         Some(NbtValue::Compound(vec![
-            ("name".into(), NbtValue::String(if runtime_id == 0 {
-                "minecraft:air"
-            } else {
-                "minecraft:stone"
-            }.into())),
+            (
+                "name".into(),
+                NbtValue::String(
+                    if runtime_id == 0 {
+                        "minecraft:air"
+                    } else {
+                        "minecraft:stone"
+                    }
+                    .into(),
+                ),
+            ),
             ("states".into(), NbtValue::Compound(vec![])),
             ("version".into(), NbtValue::Int(18168865)),
         ]))
     }
 
     #[test]
-    fn decodes_legacy_numeric_block_arrays_and_optional_light_data() {
+    fn decodes_legacy_numeric_block_arrays_for_versions_zero_and_two_through_seven() {
+        for version in [0, 2, 3, 4, 5, 6, 7] {
+            let mut bytes = vec![version];
+            let mut ids = [0u8; 4096];
+            let mut metadata = [0u8; 2048];
+            ids[19] = 5;
+            metadata[19 >> 1] = 0x30;
+            bytes.extend_from_slice(&ids);
+            bytes.extend_from_slice(&metadata);
+
+            let (section_y, layers) = decode_subchunk_compatible(
+                &bytes,
+                -2,
+                |_, _| None,
+                |id, data| u32::from(id) * 16 + u32::from(data),
+            )
+            .unwrap();
+            assert_eq!(section_y, -2);
+            assert_eq!(layers[0].get(19).unwrap(), 83);
+            assert_eq!(layers[1].get(19).unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn legacy_numeric_format_ignores_optional_light_payload() {
         let mut bytes = vec![7];
-        let mut ids = [0u8; 4096];
-        let mut metadata = [0u8; 2048];
-        ids[19] = 5;
-        metadata[19 >> 1] = 0x30;
-        bytes.extend_from_slice(&ids);
-        bytes.extend_from_slice(&metadata);
+        bytes.extend_from_slice(&[0; 4096]);
+        bytes.extend_from_slice(&[0; 2048]);
         bytes.extend_from_slice(&[0; 4096]);
 
-        let (section_y, layers) = decode_subchunk_compatible(
+        let (_, layers) = decode_subchunk_compatible(
             &bytes,
-            -2,
+            0,
             |_, _| None,
             |id, data| u32::from(id) * 16 + u32::from(data),
-        ).unwrap();
-        assert_eq!(section_y, -2);
-        assert_eq!(layers[0].get(19).unwrap(), 83);
-        assert_eq!(layers[1].get(19).unwrap(), 0);
+        )
+        .unwrap();
+        assert_eq!(layers.len(), 2);
     }
 
     #[test]
@@ -359,14 +381,29 @@ mod compatibility_tests {
 
         let mut v1 = vec![1];
         v1.extend_from_slice(&disk);
-        assert_eq!(decode_subchunk_compatible(&v1, -3, |_, _| Some(0), |_, _| 0).unwrap().0, -3);
+        assert_eq!(
+            decode_subchunk_compatible(&v1, -3, |_, _| Some(0), |_, _| 0)
+                .unwrap()
+                .0,
+            -3
+        );
 
         let mut v8 = vec![8, 1];
         v8.extend_from_slice(&disk);
-        assert_eq!(decode_subchunk_compatible(&v8, -4, |_, _| Some(0), |_, _| 0).unwrap().0, -4);
+        assert_eq!(
+            decode_subchunk_compatible(&v8, -4, |_, _| Some(0), |_, _| 0)
+                .unwrap()
+                .0,
+            -4
+        );
 
         let mut v9 = vec![9, 1, 0xfd];
         v9.extend_from_slice(&disk);
-        assert_eq!(decode_subchunk_compatible(&v9, 0, |_, _| Some(0), |_, _| 0).unwrap().0, -3);
+        assert_eq!(
+            decode_subchunk_compatible(&v9, 0, |_, _| Some(0), |_, _| 0)
+                .unwrap()
+                .0,
+            -3
+        );
     }
 }
