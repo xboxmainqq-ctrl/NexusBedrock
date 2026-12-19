@@ -121,3 +121,14 @@ The `server_identity.rs` module loads a persistent PKCS#8 P-384 operator key
 and creates the self-signed JWT plus detached fingerprint assertion used in
 server answers. The WebRTC helper composes these checks into an authenticated
 SDP answer, but no HTTP route calls it yet.
+
+
+Legacy Login authentication now has a separate verifier in `src/login_auth.rs`.
+It verifies ES384 signatures, bounded JWT segments, expiry/not-before claims,
+the one-token self-signed offline chain, and the three-token Mojang chain
+against a pinned public key. It also verifies the separately signed ClientData
+JWT with the final chain key. Guest authentication is rejected. This does not
+yet complete the modern multiplayer-token path: non-empty `Token` values are
+parsed but are not accepted as authenticated until their trusted issuer,
+audience, signing key, and player claims are verified. No player session or
+successful Bedrock Login response is created yet.
